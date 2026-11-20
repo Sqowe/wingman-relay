@@ -1,0 +1,174 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
+adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- The relay: a self-hosted dumb pipe that routes encrypted frames between a
+  Sqowe Wingman session and one or more phones.
+- Two deployment targets over one routing core:
+  - **Node** — a single process with the routing table in memory, shipped as
+    a Docker image.
+  - **Cloudflare Workers** — a Worker and one Durable Object per machine,
+    using the WebSocket Hibernation API so an idle connection costs nothing.
+- A host token, checked before the WebSocket upgrade, so a stranger cannot
+  open a room.
+- A device allow-list: a device whose id the host has not announced is
+  refused at the HTTP level, before any ciphertext is exchanged.
+- A 1 MiB frame cap, a per-IP rate limit, and presence reporting
+  (`deviceJoined` / `deviceLeft`).
+- One behaviour suite, run against both targets.
+- `docs/protocol.md` — the whole contract with the extension — and
+  `docs/self-hosting.md` — how to deploy it, with the free-tier arithmetic
+  and the date it was checked.
+
+### Fixed
+
+Found by the automated review, before anything was published:
+
+- **The Cloudflare Worker dispatched to a Durable Object that does not
+  exist.** The Worker's third `fetch` argument is an `ExecutionContext`, not
+  a `DurableObjectState`, so `ctx.get()` and `ctx.idFromName()` were not the
+  namespace accessors at all — every `/ws/v1` request failed. The namespace
+  comes from the `MACHINE_ROOM` environment binding now.
+- **The Durable Object created a new socket wrapper for every callback.** The
+  session keys its peers by the socket object, so a fresh wrapper per
+  callback made every peer unrecognisable and every message was dropped. The
+  raw socket is now the key.
+- **The Durable Object used its own id as the machine id.** An object created
+  with `idFromName(machine)` exposes a *generated* id, so admission consulted
+  one id and persistence another, and every device was refused. The
+  canonical machine id — the one from the request and from the attachments —
+  is used throughout now.
+- **The Durable Object admitted connections before restoring its state.** An
+  object that had been hibernated woke with an empty table, so a legitimate
+  device reconnecting to it was refused. It restores from the sockets'
+  attachments first now.
+- **One host could touch another machine's rooms.** Room and pairing ids are
+  only unique within a machine, and `close` and `pairClose` went through
+  every machine. A host is bound to one machine now, and every machine-scoped
+  operation it sends applies to that machine alone.
+- **The Node relay served nothing over HTTP**, so the `/pair` URL the startup
+  message points at did not exist. It serves the phone's page and a health
+  check now.
+- **The Docker build failed**: the image copied a `loader/` directory that
+  the build context did not contain.
+- **The rate limit only covered the host's endpoint**, and the Cloudflare
+  target never applied it at all. Every endpoint is limited now, and the
+  entries expire.
+- **The frame limit was applied to the wrong thing.** The protocol caps the
+  *ciphertext* at 1 MiB, but the socket capped the whole *message* at 1 MiB —
+  and the ciphertext travels as base64, so a valid frame was refused before
+  it was ever parsed. The socket's limit is now the ciphertext's, plus the
+  base64 and the envelope around it.
+- **The example Wrangler configuration declared a non-SQLite Durable
+  Object**, which the free plan does not allow.
+- **The Durable Object upgraded a WebSocket the way no runtime does.**
+  `ctx.acceptWebSocket()` takes the *server* half of a `WebSocketPair` and
+  returns nothing; the adapter destructured a `{response, socket}` object
+  that never existed, so an authorised upgrade could not have worked. The
+  upgrade now creates the pair, hands the server half to the object, and
+  answers with the client half.
+- **The Cloudflare Worker never served the phone page.** The assets binding
+  was declared in the example configuration but never used; every request
+  that was not a WebSocket got a hard-coded 404.
+- **A pairing session outlived the host that opened it.** When a host went
+  away, the device connections were closed but the pairing sockets were left
+  open and registered — and a pairing socket admitted by the old host could
+  send frames to the next host without a new `pairOpen`.
+- **A new connection silently replaced an old one.** A second connection with
+  a device id or pairing id that was already taken overwrote the entry
+  while the older peer stayed registered and authorised.
+- **A closed room stayed in every device's membership**, so a device that
+  was already in it was never reported as joining it again when it reopened.
+- **The room and pairing limits were never enforced**, so a host could open
+  more rooms than the protocol allowed — and the relay then emitted an
+  envelope its own parser rejected.
+- **The Cloudflare target read rate-limit settings it never used**, and the
+  Worker dispatched every `/ws/v1/` request — including plain HTTP ones —
+  to a Durable Object.
+- **The restore order made the room report wrong.** A device restored before
+  its host was told the machine had no rooms, and was never told otherwise.
+  The restore is two phases now, hosts first.
+- **The engine floor did not match the toolchain**: Vite 8 needs Node 20.19+
+  or 22.12+, and `--experimental-strip-types` needs 22.6+.
+
+### Added
+
+- A **Workers-runtime integration test**: the real Worker runs in `workerd`
+  (through Miniflare), with a real Durable Object, a real `WebSocketPair`
+  upgrade and real messages — which is what caught the upgrade adapter
+  above.
+- Tests for the paths the review asked for: a peer that is replaced, the
+  pairing sessions that go with the host, a room that closes and opens
+  again, the restore order, a device that leaves while the object is
+  asleep, and the protocol limits.
+
+### Fixed
+
+The second round of review, before anything was published:
+
+- **Frames went to the wrong window.** The traffic of a room went to
+  whichever host happened to be first in a list, so with two windows open a
+  device's frame for one room was delivered to the other. Every room and
+  pairing channel now has an owner, and its traffic goes to that owner.
+- **A device stayed connected after it was unpaired.** A host could drop a
+  device from its allow-list and the device kept sending and receiving
+  frames until it happened to disconnect. It is revoked at once now, and its
+  frames are refused from then on.
+- **The machine's state did not fit in a socket's attachment.** A Durable
+  Object's attachment may hold at most 16 KiB, and the allow-list, the
+  pairing channels and the rooms together are larger than that — so the
+  state was silently not written, and a hibernation restored a stale
+  version of it. The machine's shared state lives in the Durable Object's
+  storage now, and each attachment holds only its own socket's data.
+- **Every window's attachment claimed every room.** With two windows open, a
+  hibernation made each of them own all the rooms, and disconnecting one took
+  the other's rooms offline. A window's attachment now holds the rooms *it*
+  opened.
+- **The example's development commands did not work.** `engines.node` did not
+  match the toolchain (Vite 8 needs Node 20.19+ or 22.12+), `npm run dev`
+  relied on a flag that cannot run this source tree, and `esbuild` — which
+  the integration test imports — was not declared at all.
+- **The Cloudflare typecheck checked nothing.** The config inherited
+  `exclude: ["src/cf"]` from the base one, so the Worker, the Durable
+  Object and the session adapter were never compiled against the Workers
+  types.
+- **A pairing socket could send frames for another channel.** The admitted
+  pair id was checked, but the id on the frame was not, so a socket admitted
+  for one channel could have the relay forward a spoofed id.
+- **The frame cap was checked on the wrong number.** The protocol caps the
+  *ciphertext* at 1 MiB, but the check was on the base64 length — which is a
+  third larger, so a string at the encoded limit could decode to more than
+  the protocol allows.
+
+### Fixed
+
+The third round of review, before anything was published:
+
+- **The storage write was never awaited.** The persistence chain resolved
+  before the write finished, so a caller could believe the routing state was
+  on disk when it was not — and two writes could complete out of order. The
+  write is awaited now, and a failure is reported to the caller.
+- **The stored state outlived the machine.** When the last window of a
+  machine went away, the allow-list and the pairing channels stayed in the
+  Durable Object's storage, and a hibernation restored them. They are
+  deleted with the machine now.
+- **Restored host ids could collide.** The ids came from a counter that
+  restarts after a hibernation, so a restored host and a new host could both
+  be `host-1` — and the pairing traffic went to the wrong window. The ids
+  carry a random part now.
+- **Every frame wrote the whole state.** An encrypted frame that changed
+  nothing still wrote the machine state and every socket's attachment, which
+  on the free plan is a Durable Object storage write per frame. Only a real
+  change of state is written now.
+- **The Cloudflare target had no message-size limit before parsing.** The
+  Node target refuses an oversized frame at the socket; the Cloudflare one
+  decoded and parsed it first. The bound now lives in the shared code and
+  is checked before the message is touched.
+- **A second window could take over or close another window's pairing
+  channel.** The channel's ownership is enforced now, like a room's.

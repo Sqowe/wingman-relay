@@ -1,0 +1,185 @@
+# Self-hosting the relay
+
+The relay is the one piece of infrastructure Remote Control needs. You deploy
+your own, on your own hardware or hosting, and point the extension at it.
+
+Nobody else runs one for you, on purpose: the relay serves the phone's page,
+so it has to be one you trust.
+
+## What you need
+
+- A machine that stays awake and reachable **over HTTPS**.
+- A relay token: a long random string you choose and keep secret.
+
+That is all. The relay holds no state, stores nothing, and needs no database.
+
+## 1. Pick a target
+
+### Cloudflare Workers (free, recommended)
+
+No server to run, no payment card, one command to deploy. The free plan
+covers a personal relay comfortably.
+
+```
+npm install -g wrangler
+wrangler login
+cd wingman-relay
+cp src/cf/wrangler.toml.example wrangler.toml
+npx wrangler secret put RELAY_TOKEN
+npx wrangler deploy
+```
+
+Your relay is at `wss://<your-worker>.workers.dev`. The phone's page is at
+`https://<your-worker>.workers.dev/pair`.
+Two things to know about the free plan:
+
+- **Durable Object requests.** 100 000 per day. Every WebSocket *message*
+  counts as one request, and the host sends frames only while a phone is
+  connected — at most about 20 per second while output streams. That is
+  roughly 3 600 requests per hour of continuous output, so the daily
+  allowance lasts about 27 hours of streaming. In practice a session is
+  nothing like that.
+- **Durable Object duration.** 13 000 GB-s per day. This is why the relay
+  uses the **WebSocket Hibernation API**: an idle connection costs nothing,
+  while an object that stays resident all day would use most of the
+  allowance on its own.
+
+The protocol's rules follow from those limits: frames stay under 1 MiB, and
+keep-alive uses WebSocket protocol pings, never application messages.
+
+### Node in Docker (your own server)
+
+Suits an own server, a small VM, a home server, or your own computer behind
+a tunnel.
+
+```
+git clone <your-fork> wingman-relay
+cd wingman-relay
+docker compose up -d
+```
+
+Or without Docker:
+
+```
+npm install
+npm run build
+RELAY_TOKEN=... RELAY_PORT=8080 npm start
+```
+
+`docker-compose.yml` binds the relay to `127.0.0.1` on purpose — put a
+TLS-terminating reverse proxy in front of it rather than publishing the port.
+
+### Free tiers, checked 2026-11-19
+
+Free hosting shrinks without notice, so treat these as a starting point
+rather than a promise:
+
+| Provider | Free offer | Note |
+|---|---|---|
+| Cloudflare Workers | 100 000 requests/day, no card | The best option by a distance. |
+| Oracle Cloud Always Free | Small ARM VM | **Oracle reclaims instances whose CPU, network and memory stay under 20 % for 7 days** — and a relay is exactly that idle. Do not put a relay on it. |
+| Google Cloud e2-micro | One small VM, 1 GB outbound/month | Fine, but the outbound cap is the limit that bites. |
+| Fly.io, Railway | — | No free tier for new accounts. |
+| Render, Vercel, Netlify | — | Sleep when idle (Render) or have no shared routing point (the serverless ones). A relay needs a single routing point. |
+
+A tunnel whose address changes on every start does not work either: the
+phone's push subscription and the installed web app are bound to the address.
+
+## 2. Put it behind HTTPS
+
+**This is not optional.** Web Push needs a secure context, and so does
+`crypto.subtle` — the phone's end of the encrypted channel.
+
+- **Cloudflare Workers**: HTTPS is automatic.
+- **Your own server**: use Caddy, nginx, or a Cloudflare Tunnel in front of
+  the relay.
+
+A minimal Caddyfile:
+
+```
+relay.example.com {
+    reverse_proxy 127.0.0.1:8080
+    # The relay speaks WebSocket; Caddy forwards the upgrade itself.
+}
+```
+
+The relay also serves the phone's page at `/pair` and answers `/healthz` for a
+container health check.
+
+### Behind a proxy, tell the relay who the client is
+
+With a reverse proxy in front, the socket's address is the proxy's — so the
+per-IP rate limit would be one shared bucket for everybody behind it. Set
+`RELAY_TRUST_PROXY=true` (or `trustProxy` when starting the relay from
+code) and the relay will believe `X-Forwarded-For` instead.
+
+Only do that when the proxy is the **only** thing that can reach the relay,
+and when the proxy **overwrites** the header rather than appending to it —
+otherwise a stranger could forge its address and slip past the limit.
+
+## 3. Point Wingman at it
+
+In VS Code, with the Sqowe Wingman extension:
+
+1. **Wingman: Set Remote Relay Token** — paste your token. It is stored in
+   VS Code's `SecretStorage`, not in `settings.json`.
+2. Set `sqoweWingman.remote.relayUrl` to `https://relay.example.com`.
+3. Turn on `sqoweWingman.remote.enabled`.
+4. **Wingman: Start Remote Control**.
+
+The status bar shows the relay item while it runs.
+
+## 4. Pair a phone
+
+**Wingman: Pair a Phone** shows a QR code. On the phone, open the relay's
+page and scan it.
+
+On iOS there is one wrinkle: a Home Screen web app has storage separate
+from Safari, so a key stored while the page was open in Safari is not visible
+to the installed app. Pair **from inside the installed app**:
+
+1. Open the relay's page in Safari.
+2. Add to Home Screen.
+3. Open the installed app.
+4. Pair from inside it — by scanning the QR code with the camera, or by
+   pasting the pairing link.
+
+On Android, Chrome and the installed app share storage, so the system camera
+works directly.
+
+## 5. Check it works
+
+The relay logs every refusal and every dropped frame to stdout. A healthy
+relay logs nothing at all.
+
+```bash
+docker compose logs -f relay
+```
+
+If the phone cannot connect, the extension's own output channel
+(**Wingman: Show Log**, or the "Sqowe Wingman" output panel) has the reason.
+
+## Troubleshooting
+
+| Symptom | Likely cause |
+|---|---|
+| The phone shows "update your relay" | The relay is older than the extension needs. Update the relay — the envelope version is in the path. |
+| The phone connects but sees no transcript | The host is not online, or the phone attached to a different room. Check the room list on the phone. |
+| The phone cannot be paired | The pairing request timed out (5 minutes), or the pairing secret was already used. Pair again. |
+| Push notifications do not arrive | iOS: the page must be a Home Screen web app, and permission needs a tap. Android: the page must be open once to subscribe. |
+| The relay refuses every connection | The token in the extension and the relay do not match. |
+
+## Where the loader comes from
+
+The relay serves the phone's page — the loader, the manifest, the service
+worker and the icons — from its `loader/` directory, at `/pair`. Those files
+are built in the **Sqowe Wingman** repository and copied into `loader/` when
+the loader changes, which should be rare.
+
+Until they are copied, the relay serves a placeholder page that says so — the
+relay itself works, the phone simply cannot pair yet.
+
+The copy is rare on purpose: the phone's UI never lags behind, because the
+extension delivers it through the encrypted channel. The loader is the one
+part of the system that can be old, and it is versioned so that an old
+loader is told to update rather than failing.

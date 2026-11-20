@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Wingman relay</title>
+    <style>
+      body {
+        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+        max-width: 40rem;
+        margin: 4rem auto;
+        padding: 0 1.5rem;
+        line-height: 1.6;
+        color: #1f2328;
+      }
+      h1 { font-size: 1.4rem; }
+      code {
+        background: #f2f3f5;
+        padding: 0.1rem 0.3rem;
+        border-radius: 3px;
+      }
+      .note {
+        border-left: 3px solid #d0a215;
+        padding-left: 1rem;
+        color: #57606a;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>The phone page has not been built into this relay yet</h1>
+    <p>
+      This relay is running and routing frames — it just has no phone page to
+      serve. The page (the loader, the web app manifest, the service worker
+      and the icons) is built in the <strong>Sqowe Wingman</strong> repository
+      and copied into the relay's <code>loader/</code> directory.
+    </p>
+    <p class="note">
+      Until then, Remote Control on the phone cannot pair. Everything else —
+      the extension's connection to the relay, the encrypted channel, the
+      device list — works as usual.
+    </p>
+    <p>
+      See <code>docs/self-hosting.md</code> in the relay repository for what to
+      copy where.
+    </p>
+  </body>
+</html>

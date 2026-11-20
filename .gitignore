@@ -1,0 +1,19 @@
+# Build artefacts
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Secrets — the relay token never goes in a file that is committed
+.env
+.env.*
+!.env.example
+
+# Test and coverage output
+coverage/
+
+# Editors and OS noise
+.DS_Store
+Thumbs.db
+*.swp
+.vscode/
+.idea/

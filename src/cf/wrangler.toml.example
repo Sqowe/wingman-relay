@@ -1,0 +1,39 @@
+# Example Wrangler configuration for the Cloudflare Workers target.
+#
+#   cp src/cf/wrangler.toml.example wrangler.toml
+#   npx wrangler secret put RELAY_TOKEN
+#   npx wrangler deploy
+#
+# The Durable Object below is declared SQLite-backed, which the free plan
+# requires. Its name is the machine id, so the Worker can route an upgrade to
+# the right object with idFromName(machine).
+
+name = "wingman-relay"
+main = "src/cf/worker.ts"
+compatibility_date = "2026-01-01"
+compatibility_flags = ["nodejs_compat"]
+
+# One Durable Object per machine.
+[[durable_objects.bindings]]
+name = "MACHINE_ROOM"
+class_name = "MachineRoom"
+
+# SQLite-backed, which the free plan requires — `new_sqlite_classes`, not
+# `new_classes`.
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["MachineRoom"]
+
+# The loader's static files — the phone's page, the manifest, the service
+# worker and the icons. Copy the built loader into ./loader before deploying.
+[assets]
+directory = "./loader"
+binding = "ASSETS"
+
+# The token the extension presents. Set it with:
+#   npx wrangler secret put RELAY_TOKEN
+# It is deliberately *not* in this file.
+#
+# [vars]
+# RELAY_RATE_LIMIT = "20"
+# RELAY_RATE_WINDOW_MS = "60000"

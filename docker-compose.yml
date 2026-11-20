@@ -1,0 +1,23 @@
+# The relay, on your own server.
+#
+#   RELAY_TOKEN=$(node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))")
+#   docker compose up -d
+#
+# Then put a TLS-terminating reverse proxy in front of it — the phone page
+# needs HTTPS, because Web Push and WebCrypto both require a secure context.
+# See docs/self-hosting.md.
+
+services:
+  relay:
+    build: .
+    restart: unless-stopped
+    ports:
+      # Bind to localhost and let the reverse proxy reach it — publishing
+      # 8080 to the world would serve the relay over plain HTTP.
+      - "127.0.0.1:8080:8080"
+    environment:
+      # The token the extension presents. Keep it secret: anyone holding it
+      # can open a room on your relay.
+      RELAY_TOKEN: "${RELAY_TOKEN:?set RELAY_TOKEN in your .env or the environment}"
+      RELAY_PORT: "8080"
+      RELAY_HOST: "0.0.0.0"

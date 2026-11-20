@@ -1,0 +1,349 @@
+/**
+ * The outer envelope — the only contract between the relay and the extension.
+ *
+ * A relay is a dumb pipe. It routes encrypted frames between a VS Code window
+ * (the host) and one or more phones, stores nothing, and understands nothing
+ * about what it carries: every Wingman message travels inside the ciphertext
+ * of a `frame` envelope, and the relay cannot read it.
+ *
+ * What the relay *does* learn is the machine id, the room ids, the device
+ * ids, and the timing and size of the traffic. That is the whole of it.
+ *
+ * ## Direction
+ *
+ * One `frame` op serves both directions, and the `device` field says which:
+ *
+ * - **host → relay** frames carry `device` — the relay needs it to pick the
+ *   right phone.
+ * - **device → relay** frames omit it — the relay knows which device the
+ *   connection is, and tags the frame with that id when it forwards to the
+ *   host.
+ *
+ * ## A note on keeping this in step with the extension
+ *
+ * This file is a **copy** of the extension's own
+ * `src/shared/remote-envelope.ts`. The two repositories cannot import each
+ * other — the extension is published to the Marketplace, the relay is cloned
+ * from source by whoever deploys it — so the contract is maintained by hand
+ * on both sides.
+ *
+ * When the envelope changes, change it in both places in the same commit, and
+ * keep it backward compatible: a self-hosted relay lags behind the extension
+ * by however long its owner takes to update, and the extension must keep
+ * working with an older relay (saying "update your relay" rather than
+ * failing obscurely). The envelope version lives in the path (`/ws/v1/…`).
+ *
+ * See `docs/protocol.md` and `docs/design/remote-control.md` §5.1 in the
+ * extension repository.
+ */
+
+/** Version of the envelope contract. */
+export const RELAY_ENVELOPE_VERSION = 'v1';
+
+/** WebSocket path the host connects to. */
+export const RELAY_HOST_PATH = '/ws/v1/host';
+
+/** WebSocket path a device connects to. */
+export const RELAY_DEVICE_PATH = '/ws/v1/device';
+
+/** WebSocket path a pairing session connects to. */
+export const RELAY_PAIR_PATH = '/ws/v1/pair';
+
+/**
+ * Maximum size of one frame, in bytes of ciphertext.
+ *
+ * 1 MiB is conservative: Cloudflare's Durable Objects allow considerably
+ * more, but the smaller cap keeps a frame comfortably inside a base64
+ * payload and bounds what a misbehaving peer can push through the relay in
+ * one message.
+ */
+export const RELAY_MAX_FRAME_BYTES = 1_048_576;
+
+/**
+ * Maximum length of the base64 `ct` field, derived from
+ * {@link RELAY_MAX_FRAME_BYTES}.
+ *
+ * The base64 of exactly 1 MiB is this long; the *decoded* size is what the
+ * protocol caps, and {@link isCiphertext} checks that.
+ */
+export const RELAY_MAX_CT_CHARS = Math.ceil(RELAY_MAX_FRAME_BYTES / 3) * 4;
+
+/**
+ * The largest WebSocket message the relay accepts.
+ *
+ * The protocol's cap is on the *ciphertext* — 1 MiB, which is
+ * {@link RELAY_MAX_FRAME_BYTES}. On the wire that ciphertext travels as
+ * base64, which is about a third larger, plus the JSON envelope around it.
+ *
+ * The limit has to be the same on both targets, and it has to be checked
+ * *before* the message is decoded and parsed: an oversized frame must not
+ * cost a parse.
+ */
+export const RELAY_MAX_MESSAGE_BYTES = RELAY_MAX_CT_CHARS + 4096;
+
+/** Maximum number of device ids the host may announce for one machine. */
+export const RELAY_MAX_DEVICES = 64;
+
+/** Maximum number of rooms the relay may report for one machine. */
+export const RELAY_MAX_ROOMS = 64;
+
+/** Maximum number of pairing channels one machine may have open at a time. */
+export const RELAY_MAX_PAIRS = 64;
+
+/** Maximum length of a machine, room, device or pair id, in characters. */
+export const RELAY_MAX_ID_CHARS = 128;
+
+// ─── Envelope shapes ─────────────────────────────────────────────────────────
+
+/** The host announces that this window is online as `room` of `machine`. */
+export interface RelayOpen {
+  op: 'open';
+  machine: string;
+  room: string;
+}
+
+/** The host is going away and the room is closed. */
+export interface RelayClose {
+  op: 'close';
+  room: string;
+}
+
+/**
+ * The host announces the device ids allowed for this machine.
+ *
+ * Ids only — never keys. The relay uses the list to drop a connection from a
+ * device the host does not recognise, before any ciphertext is exchanged.
+ */
+export interface RelayDevices {
+  op: 'devices';
+  machine: string;
+  devices: string[];
+}
+
+/**
+ * A ciphertext for one device.
+ *
+ * `device` is present on host → relay frames and absent on device → relay
+ * frames; see the module header.
+ */
+export interface RelayFrame {
+  op: 'frame';
+  room: string;
+  device?: string;
+  ct: string;
+}
+
+/** The host opens a pairing channel. */
+export interface RelayPairOpen {
+  op: 'pairOpen';
+  machine: string;
+  pairId: string;
+}
+
+/** The host closes a pairing channel. */
+export interface RelayPairClose {
+  op: 'pairClose';
+  pairId: string;
+}
+
+/** The relay reports the machine's online rooms to its devices. */
+export interface RelayRooms {
+  op: 'rooms';
+  rooms: string[];
+}
+
+/** The relay reports that a device joined a room. */
+export interface RelayDeviceJoined {
+  op: 'deviceJoined';
+  room: string;
+  device: string;
+}
+
+/** The relay reports that a device left a room. */
+export interface RelayDeviceLeft {
+  op: 'deviceLeft';
+  room: string;
+  device: string;
+}
+
+/** A ciphertext on a pairing channel. */
+export interface RelayPairFrame {
+  op: 'pairFrame';
+  pairId: string;
+  ct: string;
+}
+
+/** Every envelope the relay may carry, in either direction. */
+export type RelayEnvelope =
+  | RelayOpen
+  | RelayClose
+  | RelayDevices
+  | RelayFrame
+  | RelayPairOpen
+  | RelayPairClose
+  | RelayRooms
+  | RelayDeviceJoined
+  | RelayDeviceLeft
+  | RelayPairFrame;
+
+/** Every op the relay understands. */
+export type RelayOp = RelayEnvelope['op'];
+
+/** The ops the host sends. */
+export const RELAY_HOST_OPS: readonly RelayOp[] = [
+  'open',
+  'close',
+  'devices',
+  'frame',
+  'pairOpen',
+  'pairClose',
+];
+
+/** The ops a device sends. */
+export const RELAY_DEVICE_OPS: readonly RelayOp[] = ['frame', 'pairFrame'];
+
+/** The ops the relay sends to the host. */
+export const RELAY_TO_HOST_OPS: readonly RelayOp[] = [
+  'frame',
+  'deviceJoined',
+  'deviceLeft',
+  'pairFrame',
+];
+
+/** The ops the relay sends to a device. */
+export const RELAY_TO_DEVICE_OPS: readonly RelayOp[] = ['frame', 'rooms'];
+
+// ─── Parsing ─────────────────────────────────────────────────────────────────
+
+/** The outcome of parsing an envelope. */
+export type RelayParseResult =
+  | { ok: true; envelope: RelayEnvelope }
+  | { ok: false; reason: string };
+
+/** True for a plain object (not an array, not null). */
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** True for a non-empty string within the id length cap. */
+export function isId(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0 && value.length <= RELAY_MAX_ID_CHARS;
+}
+
+/**
+ * True for a base64 string whose *decoded* size is within the frame cap.
+ *
+ * The encoded length is not the cap: base64 is a third larger than what it
+ * encodes, so a string at the encoded limit can decode to more than the
+ * protocol allows. The decoded size is computed from the encoded length and
+ * the padding.
+ */
+export function isCiphertext(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  if (value.length === 0 || value.length > RELAY_MAX_CT_CHARS) return false;
+  if (value.length % 4 !== 0) return false;
+  if (!/^[A-Za-z0-9+/]*={0,2}$/.test(value)) return false;
+  const padding = value.endsWith('==') ? 2 : value.endsWith('=') ? 1 : 0;
+  const decoded = (value.length / 4) * 3 - padding;
+  return decoded <= RELAY_MAX_FRAME_BYTES;
+}
+
+/**
+ * Parse an envelope received from a peer.
+ *
+ * Strict on purpose: a peer is not trusted, so an unknown op or a malformed
+ * field is dropped rather than half-understood. A partial understanding of a
+ * frame is worse than none — it would put a ciphertext on the wire that the
+ * other end cannot open.
+ */
+export function parseRelayEnvelope(raw: unknown): RelayParseResult {
+  if (!isPlainObject(raw)) return { ok: false, reason: 'not an object' };
+
+  const op = raw['op'];
+  if (typeof op !== 'string') return { ok: false, reason: 'missing op' };
+
+  switch (op) {
+    case 'open':
+      if (!isId(raw['machine'])) return { ok: false, reason: 'open: invalid machine' };
+      if (!isId(raw['room'])) return { ok: false, reason: 'open: invalid room' };
+      return { ok: true, envelope: { op, machine: raw['machine'], room: raw['room'] } };
+
+    case 'close':
+      if (!isId(raw['room'])) return { ok: false, reason: 'close: invalid room' };
+      return { ok: true, envelope: { op, room: raw['room'] } };
+
+    case 'devices': {
+      if (!isId(raw['machine'])) return { ok: false, reason: 'devices: invalid machine' };
+      const devices = raw['devices'];
+      if (!Array.isArray(devices)) return { ok: false, reason: 'devices: invalid devices' };
+      if (devices.length > RELAY_MAX_DEVICES) {
+        return { ok: false, reason: 'devices: too many devices' };
+      }
+      if (!devices.every(isId)) return { ok: false, reason: 'devices: invalid device id' };
+      return { ok: true, envelope: { op, machine: raw['machine'], devices: devices.slice() } };
+    }
+
+    case 'frame': {
+      if (!isId(raw['room'])) return { ok: false, reason: 'frame: invalid room' };
+      if (!isCiphertext(raw['ct'])) return { ok: false, reason: 'frame: invalid ciphertext' };
+      const device = raw['device'];
+      if (device === undefined) {
+        return { ok: true, envelope: { op, room: raw['room'], ct: raw['ct'] } };
+      }
+      if (!isId(device)) return { ok: false, reason: 'frame: invalid device' };
+      return { ok: true, envelope: { op, room: raw['room'], device, ct: raw['ct'] } };
+    }
+
+    case 'pairOpen':
+      if (!isId(raw['machine'])) return { ok: false, reason: 'pairOpen: invalid machine' };
+      if (!isId(raw['pairId'])) return { ok: false, reason: 'pairOpen: invalid pairId' };
+      return { ok: true, envelope: { op, machine: raw['machine'], pairId: raw['pairId'] } };
+
+    case 'pairClose':
+      if (!isId(raw['pairId'])) return { ok: false, reason: 'pairClose: invalid pairId' };
+      return { ok: true, envelope: { op, pairId: raw['pairId'] } };
+
+    case 'rooms': {
+      const rooms = raw['rooms'];
+      if (!Array.isArray(rooms)) return { ok: false, reason: 'rooms: invalid rooms' };
+      if (rooms.length > RELAY_MAX_ROOMS) return { ok: false, reason: 'rooms: too many rooms' };
+      if (!rooms.every(isId)) return { ok: false, reason: 'rooms: invalid room id' };
+      return { ok: true, envelope: { op, rooms: rooms.slice() } };
+    }
+
+    case 'deviceJoined':
+    case 'deviceLeft':
+      if (!isId(raw['room'])) return { ok: false, reason: `${op}: invalid room` };
+      if (!isId(raw['device'])) return { ok: false, reason: `${op}: invalid device` };
+      return { ok: true, envelope: { op, room: raw['room'], device: raw['device'] } };
+
+    case 'pairFrame':
+      if (!isId(raw['pairId'])) return { ok: false, reason: 'pairFrame: invalid pairId' };
+      if (!isCiphertext(raw['ct'])) return { ok: false, reason: 'pairFrame: invalid ciphertext' };
+      return { ok: true, envelope: { op, pairId: raw['pairId'], ct: raw['ct'] } };
+
+    default:
+      return { ok: false, reason: `unknown op: ${op}` };
+  }
+}
+
+/** Serialise an envelope to the JSON text that goes on the wire. */
+export function encodeRelayEnvelope(envelope: RelayEnvelope): string {
+  return JSON.stringify(envelope);
+}
+
+/**
+ * Parse an envelope from a WebSocket text frame.
+ *
+ * A frame that is not valid JSON is rejected the same way a malformed
+ * envelope is — the peer is untrusted.
+ */
+export function decodeRelayEnvelope(text: string): RelayParseResult {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return { ok: false, reason: 'not valid JSON' };
+  }
+  return parseRelayEnvelope(parsed);
+}
