@@ -74,8 +74,11 @@ Adapter rules live in [AI_NODE_TARGET.md](AI_NODE_TARGET.md) and
   "No connected window has announced its devices" is `offline`, never `not-paired`. Readiness
   belongs to live connections (`announcers`, by host id, checked against the hosts that are
   connected now): a host that goes away — or is replaced by its window's newer connection — takes
-  its announcement with it, so a reconnecting window never inherits a list it has not sent on
-  its new connection. A pairing channel is open, likewise, only while its owner (`pairOwners`) is
+  its announcement with it, so a reconnecting window never inherits readiness it has not earned
+  on its new connection. The **list** is the machine's, not a window's — every window announces
+  the same one from the shared secret storage — so the latest announcement replaces it, and it is
+  not rolled back to an older window's list when the latest announcer leaves: that older list is
+  the stale one. A pairing channel is open, likewise, only while its owner (`pairOwners`) is
   among the connected hosts. Anything restored from storage is checked against the live hosts,
   never trusted as written — storage is only as current as its last write. The same codes close a
   connected phone when the same thing becomes true of it (dropped from the list → `4403`; the last

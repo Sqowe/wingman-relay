@@ -250,19 +250,27 @@ interface MachineState {
   roomOwners: Map<string, RelayPeer>;
   /** Every open room of the machine. */
   rooms: Set<string>;
-  /** The device ids the host has announced. */
+  /**
+   * The device ids the machine allows — the **latest** announcement.
+   *
+   * The list is the machine's, not a window's: every window reads it from
+   * the same VS Code secret storage and announces the same list, so the relay
+   * keeps one, and each announcement replaces it. When two windows' lists
+   * differ, one of them has not caught up with a change yet, and the latest
+   * announcement is the newer truth — falling back to an older window's list
+   * could readmit a device that was just unpaired.
+   */
   allowedDevices: Set<string>;
   /**
    * The windows, by host id, that have announced the device list on their
    * current connection.
    *
-   * The machine is ready to admit phones only while at least one of them is
-   * still connected. Readiness belongs to live connections, not to the
-   * machine: a window that reconnects — taking its room over from the
-   * connection it left behind — has not said anything on its new connection
-   * yet, and a list announced by a connection that is gone may be out of
-   * date. Until a live window has spoken, a phone is told the machine is
-   * offline rather than that it was unpaired.
+   * Readiness, not the list, is what belongs to live connections: the
+   * machine admits phones only while at least one of these is still
+   * connected. A window that reconnects — taking its room over from the
+   * connection it left behind — has not announced on its new connection
+   * yet, so if it was the only announcer, a phone is told the machine is
+   * offline (never that it was unpaired) until it does.
    */
   announcers: Set<string>;
   /** Connected devices, by id. */

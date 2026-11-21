@@ -694,6 +694,33 @@ describe('why a phone is refused', () => {
     expect(router.deviceAdmission('machine-1', 'd1')).toBe('ok');
   });
 
+  it('keeps the latest list when its announcer leaves and another announcer stays', () => {
+    // The list is the machine's: every window announces the same one from
+    // the shared secret storage, so two different lists mean one window has
+    // not caught up. The latest is the newer truth, and it is not rolled back
+    // to the older window's list — that could readmit an unpaired device.
+    const router = new RelayRouter();
+    const hostA = new TestPeer();
+    const hostB = new TestPeer();
+    router.register(hostA, { role: 'host', machine: '', device: '', pairId: '' });
+    router.register(hostB, { role: 'host', machine: '', device: '', pairId: '' });
+    send(router, hostA, { op: 'open', machine: 'machine-1', room: 'room-a' });
+    send(router, hostB, { op: 'open', machine: 'machine-1', room: 'room-b' });
+    send(router, hostA, { op: 'devices', machine: 'machine-1', devices: ['device-a'] });
+    send(router, hostB, { op: 'devices', machine: 'machine-1', devices: ['device-b'] });
+
+    router.unregister(hostB);
+    // A has announced and is still connected: the machine is ready, and the
+    // list is B's — the latest.
+    expect(router.deviceAdmission('machine-1', 'device-b')).toBe('ok');
+    expect(router.deviceAdmission('machine-1', 'device-a')).toBe('not-paired');
+
+    // When A announces again, its list is the latest.
+    send(router, hostA, { op: 'devices', machine: 'machine-1', devices: ['device-a'] });
+    expect(router.deviceAdmission('machine-1', 'device-a')).toBe('ok');
+    expect(router.deviceAdmission('machine-1', 'device-b')).toBe('not-paired');
+  });
+
   it('ignores a stored announcer that is no longer connected', () => {
     // After a hibernation the stored announcers are only as current as the
     // last write; a host id with no live connection must not make the

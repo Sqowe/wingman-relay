@@ -25,8 +25,9 @@ was published:
   exactly like "the computer is off" and the phone would retry for ever. A
   phone is now accepted and closed at once with a close code it can read:
   `4503` machine offline (also while no connected window has announced its
-  devices — a list announced by a connection that has gone away, including
-  the one a reconnecting window replaced, admits nobody), `4403` not paired,
+  devices on its current connection — a reconnecting window that was the
+  only announcer does not inherit the readiness of the connection it
+  replaced), `4403` not paired,
   `4404` unknown pairing channel (also a channel restored from storage whose
   window did not come back). The same codes close a connected phone when the
   same thing becomes true of it.

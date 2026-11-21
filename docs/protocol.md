@@ -109,10 +109,17 @@ is already connected when the same thing becomes true of it.
 
 "Not announced yet" counts as offline on purpose: a window that has just
 come back opens its room before it sends its device list, and a phone that
-connects in between must not be told it was unpaired. The readiness belongs
-to live connections, not to the machine: a list announced by a connection
-that has since gone away — including the one a reconnecting window took its
-room from — does not admit anyone until a connected window announces again.
+connects in between must not be told it was unpaired.
+
+The device list is the **machine's**, not a window's: every window reads it
+from the same VS Code secret storage and announces the same list, so the relay
+keeps one, and the latest announcement replaces it. When two windows' lists
+differ, one has not caught up with a change yet, and the latest announcement
+is the newer truth. What belongs to live connections is the **readiness**: the
+machine admits phones only while at least one window that has announced on
+its current connection is still connected. A reconnecting window has not
+announced on its new connection, so if it was the only announcer, phones are
+told the machine is offline until it does.
 
 The host, a malformed request (a missing `machine`, `device` or `pair`) and
 a request over the rate limit are refused at the HTTP level, before the

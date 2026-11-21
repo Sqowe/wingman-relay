@@ -15,7 +15,7 @@ nothing about what it carries.
 > Status: **implemented, not yet used by a released extension** — the routing core, both deployment
 > targets (Node/Docker and Cloudflare Workers/Durable Objects), the protocol contract and the
 > self-hosting guide are built; the extension's side of the connection and the phone's loader are
-> still to come. One behaviour suite runs against both targets (214 tests in all).
+> still to come. One behaviour suite runs against both targets (215 tests in all).
 
 This document does **not** define coding rules — see §8.
 
