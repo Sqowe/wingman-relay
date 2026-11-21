@@ -14,7 +14,7 @@ nothing about what it carries.
 
 > Status: **implemented and in use** — the routing core, both deployment targets (Node/Docker and
 > Cloudflare Workers/Durable Objects), the protocol contract and the self-hosting guide are built.
-> One behaviour suite (101 tests) runs against both targets.
+> One behaviour suite (113 tests) runs against both targets.
 
 This document does **not** define coding rules — see §8.
 
@@ -93,10 +93,11 @@ kept in step by hand. Coding rules: [AI_CORE.md](AI_CORE.md).
 ### 4.2 Node target
 
 `src/node/server.ts` (`RelayServer`) is the "own server" deployment: an HTTP server, the `ws`
-WebSocket handshake, the bearer-token check, the per-IP rate limit, the frame size cap at the
-socket, and the serving of the phone's page from `loader/`. One process holds the whole routing
-table in memory, and nothing survives a restart. `src/node/index.ts` reads the environment, starts
-the relay, and prints where to point Wingman. Coding rules: [AI_NODE_TARGET.md](AI_NODE_TARGET.md).
+WebSocket handshake, the bearer-token check, the per-IP rate limit, the keep-alive, the frame size
+cap at the socket, and the serving of the phone's page from `loader/`. One process holds the whole
+routing table in memory, and nothing survives a restart. `src/node/index.ts` reads the environment,
+starts the relay, and prints where to point Wingman. Coding rules:
+[AI_NODE_TARGET.md](AI_NODE_TARGET.md).
 
 ### 4.3 Cloudflare Workers target
 
@@ -106,7 +107,9 @@ that owns the machine (`idFromName(machine)`), plus a thin Durable Object wrappe
 limit, the machine binding — in plain TypeScript, without Workers types.
 `src/cf/session.ts` (`MachineSession`) is the routing session: it feeds the same `RelayRouter`,
 and it persists what a hibernation needs to restore. The WebSocket Hibernation API keeps an idle
-connection free, which is what makes the Workers free plan viable. Coding rules:
+connection free, which is what makes the Workers free plan viable. The keep-alive comes from the
+platform here — the runtime answers protocol pings itself, without waking the hibernated object —
+so this target has no keep-alive code of its own, unlike the Node target. Coding rules:
 [AI_CF_TARGET.md](AI_CF_TARGET.md).
 
 ### 4.4 External contracts

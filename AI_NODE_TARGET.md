@@ -28,6 +28,10 @@ where this sits; this file is the coding contract. The routing rules live in
 - The host's token is checked **before** the upgrade, compared in full
   (`Authorization: Bearer <token>`) — no prefix match, no partial comparison, no fallback that lets
   an empty token through.
+- The host's `?machine=` query **binds** the host to that machine at the upgrade: its first `open`
+  must name the same machine, and an `open` for another one is dropped by the core. The extension
+  always sends the query; the Cloudflare target needs it for the routing itself, and the Node
+  target uses it to bind before a single frame is exchanged.
 - A device is refused with 403 unless the machine has a host online **and** the host has announced
   that device id; a pairing session likewise for its `pairId`. Missing `machine`/`device`
   parameters are a 400, not a guess.
@@ -50,7 +54,8 @@ where this sits; this file is the coding contract. The routing rules live in
 ## Runtime, secrets & configuration
 
 - Configuration comes from the environment only — `RELAY_TOKEN` (required), `RELAY_PORT`,
-  `RELAY_HOST`, `RELAY_TRUST_PROXY`. There is no config file and no admin UI.
+  `RELAY_HOST`, `RELAY_TRUST_PROXY`, `RELAY_PING_INTERVAL_MS`. There is no config file and no admin
+  UI.
 - A missing `RELAY_TOKEN` is a **loud, actionable exit**: say how to generate one. Never start a
   relay that accepts unauthenticated hosts.
 - `RELAY_TRUST_PROXY` makes the relay believe `X-Forwarded-For` (first entry = the client). Enable
@@ -60,6 +65,28 @@ where this sits; this file is the coding contract. The routing rules live in
   extension keeps its copy in VS Code's `SecretStorage`.
 - `stop()` must not hang: terminate the sockets, cap the HTTP close, and unref the timer — a test
   helper that never returns is a hung suite.
+
+## The keep-alive
+
+- The relay pings every connection on an interval and closes the ones that do not answer. A peer
+  that has vanished — a sleeping laptop, a dropped network — otherwise stays in the routing table
+  until the TCP stack gives up, and the phone shows the room as online for all of it.
+- The ping is a **protocol** ping, never an application message. The design requires it: on the
+  Cloudflare free plan an application message is a Durable Object request, while a protocol ping is
+  free. The Cloudflare target gets the same behaviour from the platform, which answers pings
+  itself without waking the hibernated object — so it needs no keep-alive code of its own.
+- The interval is the environment variable `RELAY_PING_INTERVAL_MS` (30 seconds by default); `0`
+  turns the keep-alive off, and a value that is not a whole number of milliseconds in range falls
+  back to the default rather than disabling the keep-alive by accident. The code option
+  `pingIntervalMs` wins over the variable.
+- The interval is bounded by what Node's timers can hold: at most 2 147 483 647 ms. A bigger value,
+  a NaN or an Infinity would be clamped to **1 ms** — a ping storm that closes healthy connections.
+  So the environment path falls back to the default, and the code path throws a `RangeError`: a bad
+  value there is a bug in the calling code, not an operator's typo.
+- The heartbeat timer must be `unref`'d and cleared in `stop()` — a relay that cannot shut down is
+  worse than a relay that pings too rarely.
+- `ws` has no built-in server-side ping: the heartbeat is `socket.ping()` plus the `isAlive` flag,
+  the pattern from the `ws` README. The flag lives on the socket, and the `pong` handler sets it.
 
 ## The image & the compose file
 

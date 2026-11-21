@@ -42,9 +42,11 @@
  * ## One host, one machine
  *
  * A host connection is **bound to one machine**, and every machine-scoped
- * operation it sends applies to that machine alone. The binding happens on
- * the host's first `open`, and after it every `open`, `close`, `devices`,
- * `pairOpen`, `pairClose` and `frame` must name that same machine.
+ * operation it sends applies to that machine alone. The binding happens when
+ * the host names its machine: at the upgrade, when the adapter passed the
+ * `?machine=` query in, and otherwise on the host's first `open`. After it
+ * every `open`, `close`, `devices`, `pairOpen`, `pairClose` and `frame` must
+ * name that same machine.
  *
  * This matters because one relay serves many machines, and their ids are
  * only unique per machine: a room id on one machine may well be the same
@@ -97,8 +99,9 @@ export interface PeerRegistration {
   /**
    * The machine this peer belongs to.
    *
-   * Empty for a host that has not announced one yet (the Node target learns
-   * the machine from the `open` op); set for every other peer.
+   * Empty for a host that has not named one yet — either because it arrived
+   * without a `?machine=` query, or because it has not sent its `open`;
+   * set for every other peer.
    */
   machine: string;
   /** The device id, for a device peer. */
@@ -338,8 +341,9 @@ export class RelayRouter {
     if (registration.role === 'host') {
       this._stats.hostsAccepted++;
       registration.hostId = registration.hostId ?? this._newHostId();
-      // A host that has not named its machine yet (the Node target learns it
-      // from the `open` op) is not in any machine's state until it does.
+      // A host that has not named its machine yet is not in any machine's
+      // state until it does — either through the `?machine=` query of its
+      // upgrade, or through its first `open`.
       if (registration.machine) {
         const state = this._ensureMachine(registration.machine);
         // A second window of the same machine is a second host, not a

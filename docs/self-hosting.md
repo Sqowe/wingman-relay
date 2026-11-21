@@ -117,6 +117,29 @@ Only do that when the proxy is the **only** thing that can reach the relay,
 and when the proxy **overwrites** the header rather than appending to it —
 otherwise a stranger could forge its address and slip past the limit.
 
+### The relay's settings
+
+Everything the relay reads comes from the environment. There is no config
+file and no admin UI.
+
+| Variable | Meaning | Default |
+|---|---|---|
+| `RELAY_TOKEN` | The token the extension presents. **Required** — the relay refuses to start without it. | — |
+| `RELAY_PORT` | The port to listen on. | `8080` |
+| `RELAY_HOST` | The address to bind. | `0.0.0.0` |
+| `RELAY_TRUST_PROXY` | Believe `X-Forwarded-For` for the rate limit. | `false` |
+| `RELAY_PING_INTERVAL_MS` | How often to ping a connection, in milliseconds. `0` turns the keep-alive off. | `30000` |
+
+The keep-alive is what closes a connection whose peer has gone away — a
+sleeping laptop, a dropped network — instead of keeping it in the routing
+table until the TCP stack gives up. The default suits almost every
+deployment; only a proxy that closes idle connections sooner than 30 seconds
+would need a shorter interval.
+
+A value that is not a whole number of milliseconds falls back to the default
+rather than being used — a mistyped variable must not turn the keep-alive
+into a 1 ms ping storm.
+
 ## 3. Point Wingman at it
 
 In VS Code, with the Sqowe Wingman extension:
@@ -168,6 +191,7 @@ If the phone cannot connect, the extension's own output channel
 | The phone cannot be paired | The pairing request timed out (5 minutes), or the pairing secret was already used. Pair again. |
 | Push notifications do not arrive | iOS: the page must be a Home Screen web app, and permission needs a tap. Android: the page must be open once to subscribe. |
 | The relay refuses every connection | The token in the extension and the relay do not match. |
+| The log says `closed a connection that did not answer the keep-alive ping` | The peer behind it is gone — a sleeping laptop, a dropped network. The connection is closed on purpose; the client reconnects on its own. |
 
 ## Where the loader comes from
 

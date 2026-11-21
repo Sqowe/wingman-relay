@@ -12,6 +12,7 @@
  * | `RELAY_PORT`  | The port to listen on.                          | `8080`  |
  * | `RELAY_HOST`  | The address to bind.                           | `0.0.0.0` |
  * | `RELAY_TRUST_PROXY` | Believe `X-Forwarded-For` for the rate limit. | `false` |
+ * | `RELAY_PING_INTERVAL_MS` | How often to ping a connection, in milliseconds. `0` turns the keep-alive off. | `30000` |
  */
 
 import { RelayServer } from './server.js';

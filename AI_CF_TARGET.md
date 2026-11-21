@@ -57,6 +57,15 @@ routing rules live in [AI_CORE.md](AI_CORE.md), the Node adapter in
 - The message size is checked **before** the message is decoded or parsed, in **bytes** — a
   JavaScript string counts characters, so use `TextEncoder`, not `Buffer` and not `.length`.
 
+## The keep-alive comes from the platform
+
+- The Workers runtime answers protocol pings itself, and does not even wake the object for them
+  (Cloudflare's "Automatic ping/pong handling", in the Durable Objects WebSocket best practices).
+  The Cloudflare target therefore needs **no** keep-alive code — unlike the Node target, which has
+  to ping by hand.
+- Keep it that way: an application-level keep-alive would be a Durable Object request per ping,
+  against a metered free plan. A protocol ping is free.
+
 ## Socket identity & persistence
 
 - The session keys its peers by the **raw socket object**, so the same socket must always be

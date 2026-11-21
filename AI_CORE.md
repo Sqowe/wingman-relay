@@ -43,10 +43,11 @@ Adapter rules live in [AI_NODE_TARGET.md](AI_NODE_TARGET.md) and
 
 ## Routing rules that must not drift
 
-- **One host, one machine.** A host's first `open` binds it to a machine; every machine-scoped op
-  after it (`close`, `devices`, `pairOpen`, `pairClose`, `frame`) applies to that machine alone.
-  Room and pairing ids are only unique *within* a machine — without the binding, one host's
-  `close` would close every machine's room with that id.
+- **One host, one machine.** A host is bound to one machine — by the `?machine=` query of its
+  upgrade, or, when it named none, by its first `open`. Every machine-scoped op after the binding
+  (`close`, `devices`, `pairOpen`, `pairClose`, `frame`) applies to that machine alone, and an
+  `open` for another machine is dropped. Room and pairing ids are only unique *within* a machine —
+  without the binding, one host's `close` would close every machine's room with that id.
 - **Every room and pairing channel has an owner** — the window that opened it. A second window
   cannot take over an open room or an announced channel, and only the owner may close it.
 - **A peer is revoked, never merely overwritten.** When a connection claims a name that is already

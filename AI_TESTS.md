@@ -14,9 +14,9 @@ contract. The rules for the code under test live in [AI_CORE.md](AI_CORE.md),
   behaviour goes here, not into a target-specific file, so the two adapters stay held to the same
   contract.
 - A rule that only means something for one target — the Node HTTP surface, the rate limit, the
-  frame size boundary, the hibernation wake, the refusal of another machine — goes into that
-  target's own file (`test/node.test.ts`, `test/room.test.ts`, `test/cloudflare.test.ts`), never
-  into the shared suite.
+  keep-alive, the frame size boundary, the hibernation wake, the refusal of another machine — goes
+  into that target's own file (`test/node.test.ts`, `test/room.test.ts`, `test/cloudflare.test.ts`),
+  never into the shared suite.
 - The core's own rules (one host bound to one machine, ids that collide across machines) are
   covered directly in `test/router.test.ts`, against `RelayRouter` without a socket.
 - A new op in the envelope needs a round-trip case in `test/relay.test.ts` and a refusal case in
@@ -33,6 +33,9 @@ contract. The rules for the code under test live in [AI_CORE.md](AI_CORE.md),
 - A device may connect a moment after the host announced it, because the announcement is
   processed asynchronously. The harness retries briefly — the refusal is legitimate, not a
   failure.
+- A test that needs a client that **does not** behave like a well-mannered one speaks the
+  WebSocket handshake by hand over a raw socket: a `ws` client answers a ping automatically, so
+  the only way to test that the relay gives up on a dead connection is a client that stays silent.
 - `simulateWake()` must reproduce a real hibernation: the object is evicted from memory and comes
   back with only its sockets and their attachments.
 

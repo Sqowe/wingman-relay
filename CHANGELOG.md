@@ -22,11 +22,31 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A 1 MiB frame cap, a per-IP rate limit, and presence reporting
   (`deviceJoined` / `deviceLeft`).
 - One behaviour suite, run against both targets.
+- A **keep-alive** on the Node target: the relay pings every connection on an
+  interval and closes the ones that do not answer. A peer that has vanished —
+  a sleeping laptop, a dropped network — otherwise stays in the routing table
+  until the TCP stack gives up, and the phone shows the room as online for
+  all of it. The ping is a **protocol** ping, never an application message:
+  on the Cloudflare free plan an application message is a Durable Object
+  request, while a protocol ping is free. The Workers target needs none of
+  it — the runtime answers pings itself, without waking the hibernated object.
+  The interval is `RELAY_PING_INTERVAL_MS` (30 seconds by default); `0` turns
+  the keep-alive off.
 - `docs/protocol.md` — the whole contract with the extension — and
   `docs/self-hosting.md` — how to deploy it, with the free-tier arithmetic
   and the date it was checked.
 
 ### Fixed
+
+- **The Node target bound a host to a machine the contract said it ignored.**
+  The host's `?machine=` query binds the host at the upgrade, so its first
+  `open` must name that machine — but `docs/protocol.md` said the Node target
+  ignores the query. The behaviour is kept: it is the stricter of the two,
+  and the extension always sends the query. The contract, the code comments
+  and the rules now say what the code does, and the path is covered by a test
+  on both the core and the Node target.
+  *The design document in the extension repository says the same thing the
+  contract did — it should be corrected in the same round, there.*
 
 Found by the automated review, before anything was published:
 

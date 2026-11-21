@@ -9,7 +9,7 @@ own Node server or on Cloudflare Workers — and is the only piece of infrastruc
 needs.
 
 > Status: **implemented and in use** — the routing core, both deployment targets, the protocol
-> contract and the self-hosting guide are built; one behaviour suite (101 tests) runs against both
+> contract and the self-hosting guide are built; one behaviour suite (113 tests) runs against both
 > targets.
 > [ARCHITECTURE.md](ARCHITECTURE.md) is the authoritative design source; the design that produced
 > the relay lives in the sibling **Sqowe Wingman** repository
@@ -79,7 +79,7 @@ needs.
   `NodeNext` resolution.
 - **Tests** — Vitest, one behaviour suite run against both targets; esbuild only to bundle the
   Worker for the workerd test; Miniflare/workerd for the Cloudflare target's integration test.
-- **Gates** — `npm test` (101 tests) and `npm run typecheck` (the Node target *and* the Cloudflare
+- **Gates** — `npm test` (113 tests) and `npm run typecheck` (the Node target *and* the Cloudflare
   target — a change in one is not type-checked by the other).
 - **Secrets** — the relay token comes from the environment (`RELAY_TOKEN`), or from
   `npx wrangler secret put RELAY_TOKEN` on Workers. It never goes into a file, a log line, the

@@ -20,6 +20,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { build } from 'esbuild';
 import { Miniflare } from 'miniflare';
+import { WebSocket } from 'ws';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
@@ -147,6 +148,34 @@ describe('the Worker in workerd', () => {
   it('refuses a device the host has not announced', async () => {
     const { status } = await upgrade(`/ws/v1/device?machine=${MACHINE}&device=stranger`);
     expect(status).toBe(403);
+  });
+
+  it('answers a protocol ping with a pong', async () => {
+    // The Cloudflare target's keep-alive comes from the platform: the
+    // Workers runtime answers protocol pings itself, and does not even wake
+    // the hibernated object for them. The Node target has to ping by hand.
+    const url = await mf!.ready;
+    const target = new URL('/ws/v1/host', url);
+    target.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    target.searchParams.set('machine', MACHINE);
+    const client = new WebSocket(target, {
+      headers: { Authorization: `Bearer ${TOKEN}` },
+    });
+    await new Promise<void>((resolve, reject) => {
+      client.once('open', () => resolve());
+      client.once('error', reject);
+    });
+
+    const ponged = await new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => resolve(false), 5000);
+      client.once('pong', () => {
+        clearTimeout(timer);
+        resolve(true);
+      });
+      client.ping();
+    });
+    expect(ponged).toBe(true);
+    client.close();
   });
 
   it('routes frames between a host and a device', async () => {

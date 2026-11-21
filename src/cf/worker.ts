@@ -40,6 +40,16 @@
  * hands every decision to {@link MachineRoomCore}, which is plain TypeScript
  * and is exercised by the tests without a Workers runtime.
  *
+ * ## The keep-alive comes from the platform
+ *
+ * The Node target has to ping its connections by hand and close the ones
+ * that do not answer. This target does not: the Workers runtime answers
+ * protocol pings itself, and does not even wake the hibernated object for
+ * them (Cloudflare's "Automatic ping/pong handling" — see the Durable
+ * Objects WebSocket best practices). So the keep-alive here is free, and an
+ * application-level one would only cost a Durable Object request per ping
+ * against a metered free plan.
+ *
  * ## The host's machine id
  *
  * The host knows its machine id before it connects — the extension keeps it

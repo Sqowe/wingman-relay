@@ -82,6 +82,29 @@ describe('machine binding', () => {
     expect(router.mayConnectDevice('machine-2', 'd1')).toBe(false);
     expect(router.mayConnectDevice('machine-1', 'd1')).toBe(false);
   });
+
+  it('refuses an open for another machine from a host bound at the upgrade', () => {
+    const router = new RelayRouter();
+    const host = new TestPeer();
+    // The adapter named the machine when the host arrived — the Node target
+    // does that with the host's `?machine=` query.
+    router.register(host, { role: 'host', machine: 'machine-1', device: '', pairId: '' });
+
+    send(router, host, { op: 'open', machine: 'machine-2', room: 'room-9' });
+    expect(router.rooms('machine-2')).toEqual([]);
+    expect(router.rooms('machine-1')).toEqual([]);
+
+    // The host is still bound to its own machine — the dropped `open` did
+    // not move it to the other one.
+    send(router, host, { op: 'devices', machine: 'machine-2', devices: ['d1'] });
+    expect(router.mayConnectDevice('machine-2', 'd1')).toBe(false);
+
+    // The machine it was bound to still works.
+    send(router, host, { op: 'open', machine: 'machine-1', room: 'room-1' });
+    expect(router.rooms('machine-1')).toEqual(['room-1']);
+    send(router, host, { op: 'devices', machine: 'machine-1', devices: ['d1'] });
+    expect(router.mayConnectDevice('machine-1', 'd1')).toBe(true);
+  });
 });
 
 describe('machine isolation', () => {

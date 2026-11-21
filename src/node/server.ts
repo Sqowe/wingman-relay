@@ -9,7 +9,18 @@
  * The routing itself lives in `src/core/router.ts` and is shared with the
  * Cloudflare Workers target; this module only does the Node-specific parts:
  * the HTTP server, the WebSocket handshake, the host token, the rate limit,
- * the frame size cap, and serving the phone's page.
+ * the keep-alive, the frame size cap, and serving the phone's page.
+ *
+ * ## The keep-alive is the one thing this target does on its own
+ *
+ * The Cloudflare target gets its keep-alive from the platform: the Workers
+ * runtime answers protocol pings itself and does not even wake the hibernated
+ * object for them. Node has no such thing, so the relay pings every
+ * connection here and closes the ones that do not answer.
+ *
+ * The ping is a **protocol** ping, never an application message — the design
+ * requires it: on the Cloudflare free plan every application message is a
+ * Durable Object request, while a protocol ping is free.
  *
  * See `docs/self-hosting.md`.
  */
@@ -31,6 +42,25 @@ import {
   type RelayEnvelope,
 } from '../core/envelope.js';
 import { RelayRouter, type RelayPeer } from '../core/router.js';
+
+/**
+ * The default keep-alive interval, in milliseconds.
+ *
+ * A peer that has vanished — a sleeping laptop, a dropped network — otherwise
+ * stays in the routing table until the TCP stack gives up, which can take
+ * minutes. Half a minute is a good answer to "is anybody still there?".
+ */
+const DEFAULT_PING_INTERVAL_MS = 30_000;
+
+/**
+ * The largest delay Node's timers represent.
+ *
+ * Above this — and for NaN or Infinity — Node clamps the delay to 1 ms. A
+ * heartbeat on a 1 ms timer is a ping storm, and it would close healthy
+ * connections: the pong of a connection that is merely slow would arrive
+ * after the next tick.
+ */
+const MAX_TIMER_DELAY_MS = 2_147_483_647;
 
 /** Options for {@link RelayServer}. */
 export interface RelayServerOptions {
@@ -54,6 +84,22 @@ export interface RelayServerOptions {
   /** Length of the rate-limit window, in milliseconds. Defaults to 60 000. */
   rateWindowMs?: number;
   /**
+   * How often the relay pings a connection, in milliseconds.
+   *
+   * A connection that does not answer the ping is closed: the peer behind it
+   * is gone, and the routing table must not keep it. The ping is a protocol
+   * ping, never an application message.
+   *
+   * `0` turns the keep-alive off. Defaults to 30 seconds, or to
+   * `RELAY_PING_INTERVAL_MS` when that is set.
+   *
+   * The value must be a whole number of milliseconds between 0 and
+   * 2 147 483 647 — the largest delay Node's timers represent. Anything
+   * else is refused with a `RangeError`, because Node would clamp it to
+   * 1 ms and the heartbeat would close healthy connections.
+   */
+  pingIntervalMs?: number;
+  /**
    * Trust `X-Forwarded-For` when it names the client.
    *
    * A relay is normally behind a reverse proxy, and the proxy's address is
@@ -75,6 +121,18 @@ export interface RelayServerOptions {
   loaderDir?: string;
   /** Called for every refusal and every dropped frame. */
   onLog?: (message: string) => void;
+}
+
+/**
+ * A `ws` socket, with the state the keep-alive tracks.
+ *
+ * The flag lives on the socket because the socket *is* the connection: a
+ * heartbeat that kept its own bookkeeping in a map would have to be cleaned
+ * up in step with the socket's own events.
+ */
+interface TrackedSocket extends WebSocket {
+  /** Whether the socket answered the last keep-alive ping. */
+  isAlive: boolean;
 }
 
 /** A `ws` socket, seen as a {@link RelayPeer}. */
@@ -105,9 +163,13 @@ export class RelayServer {
   private readonly _rateWindowMs: number;
   private readonly _trustProxy: boolean;
   private readonly _loaderDir: string;
+  private readonly _onLog: (message: string) => void;
+  private readonly _pingIntervalMs: number;
   private readonly _connectionsByIp = new Map<string, { count: number; resetAt: number }>();
   /** The live sockets, so `stop()` can tear them down at once. */
-  private readonly _sockets = new Set<WebSocket>();
+  private readonly _sockets = new Set<TrackedSocket>();
+  /** The keep-alive timer, while the relay runs. */
+  private _pingTimer: NodeJS.Timeout | undefined;
   private _port = 0;
 
   private constructor(
@@ -119,6 +181,8 @@ export class RelayServer {
     rateWindowMs: number,
     trustProxy: boolean,
     loaderDir: string,
+    onLog: (message: string) => void,
+    pingIntervalMs: number,
   ) {
     this._server = server;
     this._http = httpServer;
@@ -128,6 +192,8 @@ export class RelayServer {
     this._rateWindowMs = rateWindowMs;
     this._trustProxy = trustProxy;
     this._loaderDir = loaderDir;
+    this._onLog = onLog;
+    this._pingIntervalMs = pingIntervalMs;
   }
 
   /** Start the relay. */
@@ -152,6 +218,8 @@ export class RelayServer {
       options.rateWindowMs ?? 60_000,
       options.trustProxy ?? process.env['RELAY_TRUST_PROXY'] === 'true',
       options.loaderDir ?? path.resolve(process.cwd(), 'loader'),
+      options.onLog ?? (() => {}),
+      checkPingInterval(options.pingIntervalMs ?? pingIntervalFromEnv()),
     );
 
     httpServer.on('upgrade', (request, socket, head) => relay._onUpgrade(request, socket, head));
@@ -166,6 +234,7 @@ export class RelayServer {
 
     const address = httpServer.address() as AddressInfo;
     relay._port = address.port;
+    relay._startHeartbeat();
     return relay;
   }
 
@@ -181,6 +250,7 @@ export class RelayServer {
 
   /** Stop the relay and close every connection. */
   public async stop(): Promise<void> {
+    this._stopHeartbeat();
     // `terminate()` rather than `close()`: the closing handshake is polite
     // but slow, and the HTTP server will not finish closing while a
     // half-closed socket is still attached to it.
@@ -298,6 +368,15 @@ export class RelayServer {
       }
       this._accept(request, socket, head, {
         role: 'host',
+        // The machine the host belongs to. The extension always sends it,
+        // and a host that names one is **bound** to it at the upgrade — so
+        // its first `open` must name the same machine, and an `open` for
+        // another one is dropped by the core.
+        //
+        // The Cloudflare target needs the query for the routing itself (the
+        // Durable Object that owns a machine is chosen by name); the Node
+        // target does not need it, but binding early is the stricter of the
+        // two and keeps the two targets' behaviour the same.
         machine: url.searchParams.get('machine') ?? '',
         device: '',
         pairId: '',
@@ -357,13 +436,20 @@ export class RelayServer {
   ): void {
     this._server.handleUpgrade(request, socket, head, (ws) => {
       const peer = new WsPeer(ws);
-      this._sockets.add(ws);
+      const tracked = ws as TrackedSocket;
+      tracked.isAlive = true;
+      // A pong is the answer to the keep-alive ping — and the only proof
+      // that the peer is still there.
+      tracked.on('pong', () => {
+        tracked.isAlive = true;
+      });
+      this._sockets.add(tracked);
       this._router.register(peer, registration);
       ws.on('message', (data: Buffer) => {
         this._router.handleMessage(peer, data.toString('utf8'));
       });
       ws.on('close', () => {
-        this._sockets.delete(ws);
+        this._sockets.delete(tracked);
         this._router.unregister(peer);
       });
       ws.on('error', (err: Error) => {
@@ -375,6 +461,51 @@ export class RelayServer {
         ws.terminate();
       });
     });
+  }
+
+  /**
+   * The keep-alive.
+   *
+   * The relay pings every connection on an interval and closes the ones that
+   * do not answer: a peer that has vanished — a sleeping laptop, a dropped
+   * network — otherwise stays in the routing table until the TCP stack gives
+   * up, which can take minutes. The phone would show the room as online for
+   * all that time.
+   *
+   * The ping is a **protocol** ping, never an application message. The
+   * design requires it (§5.5): on the Cloudflare free plan an application
+   * message is a Durable Object request, while a protocol ping is free — and
+   * the Cloudflare target gets the same behaviour from the platform, which
+   * answers pings itself without waking the hibernated object.
+   *
+   * A socket that has not ponged within one interval is closed, so a slow
+   * round trip has a full interval to make.
+   */
+  private _startHeartbeat(): void {
+    if (this._pingIntervalMs <= 0) return;
+    this._pingTimer = setInterval(() => {
+      for (const socket of this._sockets) {
+        // A socket that is not open is on its way out; the 'close' handler
+        // takes it out of the set.
+        if (socket.readyState !== WebSocket.OPEN) continue;
+        if (!socket.isAlive) {
+          this._onLog('closed a connection that did not answer the keep-alive ping');
+          socket.terminate();
+          continue;
+        }
+        socket.isAlive = false;
+        socket.ping();
+      }
+    }, this._pingIntervalMs);
+    // The heartbeat must not keep the process alive on its own.
+    this._pingTimer.unref?.();
+  }
+
+  /** Stop the keep-alive. */
+  private _stopHeartbeat(): void {
+    if (!this._pingTimer) return;
+    clearInterval(this._pingTimer);
+    this._pingTimer = undefined;
   }
 
   /**
@@ -439,6 +570,50 @@ function rejectUpgrade(socket: Duplex, status: number, message: string): void {
     // The socket may already be gone; the destroy below is what matters.
   }
   socket.destroy();
+}
+
+/**
+ * Whether a value is a delay Node's timers can represent, in milliseconds.
+ *
+ * The bound is shared by both ways the interval is configured — the
+ * environment and the code — so neither can reach Node's clamping.
+ */
+function isUsableInterval(value: number): boolean {
+  return Number.isInteger(value) && value >= 0 && value <= MAX_TIMER_DELAY_MS;
+}
+
+/**
+ * The keep-alive interval from the environment.
+ *
+ * The whole value is parsed, not a numeric prefix of it: `parseInt('1e6')`
+ * is 1 and `parseInt('0.5')` is 0, and either would be a surprise. A value
+ * that is not a whole number of milliseconds in range falls back to the
+ * default rather than becoming a 1 ms timer.
+ */
+function pingIntervalFromEnv(): number {
+  const raw = process.env['RELAY_PING_INTERVAL_MS'];
+  if (raw === undefined || raw.trim() === '') return DEFAULT_PING_INTERVAL_MS;
+  const parsed = Number(raw.trim());
+  if (!isUsableInterval(parsed)) return DEFAULT_PING_INTERVAL_MS;
+  return parsed;
+}
+
+/**
+ * The keep-alive interval from the code.
+ *
+ * A bad value here is a bug in the calling code, not an operator's typo, so
+ * it is refused loudly: a NaN, an Infinity or a delay Node cannot represent
+ * would become a 1 ms timer and close healthy connections.
+ *
+ * `0` is kept — it is the explicit "no keep-alive" value.
+ */
+function checkPingInterval(value: number): number {
+  if (!isUsableInterval(value)) {
+    throw new RangeError(
+      `pingIntervalMs must be a whole number of milliseconds between 0 and ${MAX_TIMER_DELAY_MS}, not ${String(value)}`,
+    );
+  }
+  return value;
 }
 
 /** The content type for a file the loader serves. */

@@ -88,6 +88,18 @@ docs/         the protocol contract and the self-hosting guide
 
 Everything else is a 404: the relay is a pipe, not a website.
 
+## The keep-alive
+
+A connection whose peer has vanished — a sleeping laptop, a dropped network —
+would otherwise stay in the routing table until the TCP stack gives up, and
+the phone would show the room as online for all of it. So the relay pings
+every connection on an interval and closes the ones that do not answer.
+
+The ping is a **protocol** ping, never an application message: on the
+Cloudflare free plan an application message is a Durable Object request, while
+a protocol ping is free. The Workers target does not even need it — the
+runtime answers pings itself, without waking the hibernated object.
+
 ## Development
 
 ```

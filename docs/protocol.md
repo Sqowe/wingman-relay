@@ -29,15 +29,21 @@ and the project offers no shared one.
 
 | Endpoint | Path | Query |
 |---|---|---|
-| Host | `/ws/v1/host` | `machine` (optional; required by the Cloudflare target) |
+| Host | `/ws/v1/host` | `machine` — the machine the host belongs to. Required by the Cloudflare target, and it binds the host on the Node target too. |
 | Device | `/ws/v1/device` | `machine`, `device` |
 | Pairing | `/ws/v1/pair` | `machine`, `pair` |
 
 ### The order of a host's messages
 
-A host's **first** message must be `open`: it is what binds the host to its
-machine. Every machine-scoped operation afterwards — `devices`, `pairOpen`,
-`pairClose`, `close` — must name that same machine, and is refused otherwise.
+A host's **first** message must be `open`. Every machine-scoped operation it
+sends — `devices`, `pairOpen`, `pairClose`, `close` — must name the machine
+it is bound to, and is refused otherwise.
+
+The host usually names its machine twice: in the `?machine=` query of the
+upgrade, and in the `open` it sends. When the query carries one, the host is
+**bound at the upgrade**, and its `open` must name that same machine — an
+`open` for another one is dropped. When the query carries none, the `open`
+does the binding. Either way the binding happens once, and it never changes.
 
 ### Who is connected
 
@@ -49,10 +55,11 @@ machine. Every machine-scoped operation afterwards — `devices`, `pairOpen`,
   at once — the phone attaches to every window the machine has open.
 - **A pairing session is one phone, pairing.** It is machine-scoped.
 
-A host's first `open` binds it to its machine; every machine-scoped operation
-it sends afterwards applies to that machine alone. Room and pairing ids are
-only unique *within* a machine, so without the binding one host's `close`
-would close every machine's room with that id.
+A host is bound to one machine — by its `?machine=` query, or by its first
+`open` — and every machine-scoped operation it sends afterwards applies to
+that machine alone. Room and pairing ids are only unique *within* a machine,
+so without the binding one host's `close` would close every machine's room
+with that id.
 
 When a connection claims a name that is already taken — a device id or a
 pairing id — the older connection is **revoked**: it is closed and
@@ -69,9 +76,15 @@ Token**.
 
 ### The host's `machine` query parameter
 
-The extension sends its machine id on the host path. The Node target ignores
-it — one process holds every machine — while the Cloudflare target needs it,
-because there the Durable Object that owns a machine is chosen by name.
+The extension sends its machine id on the host path. The Cloudflare target
+**needs** it, because there the Durable Object that owns a machine is chosen
+by name — the upgrade cannot be routed without it.
+
+The Node target does not need it — one process holds every machine — but it
+**uses** it: a host that names its machine in the query is bound to that
+machine at the upgrade, and its first `open` must name the same machine. The
+binding therefore happens before a single frame is exchanged, and an `open`
+for another machine is dropped rather than accepted.
 
 ## The envelope
 
@@ -157,6 +170,25 @@ a proxy should therefore be told to trust `X-Forwarded-For` — and the proxy
 must overwrite that header rather than appending to it, or a stranger could
 forge its address.
 
+## Keep-alive
+
+The relay keeps a connection alive with **protocol** pings — never with
+application messages. A peer that has vanished (a sleeping laptop, a dropped
+network) would otherwise stay in the routing table until the TCP stack gives
+up, which can take minutes, and the phone would show the room as online for
+all of it.
+
+- **Node** — the relay pings every connection on an interval and closes the
+  ones that do not answer. The interval is `RELAY_PING_INTERVAL_MS`
+  (30 seconds by default); `0` turns the keep-alive off.
+- **Cloudflare Workers** — the runtime answers protocol pings itself, and
+  does not even wake the hibernated object for them. The target needs no
+  keep-alive code of its own.
+
+A protocol ping is free on the Cloudflare free plan, while an application
+message is a Durable Object request — so the keep-alive is never an
+application message.
+
 ## HTTP
 
 The relay is not a website, but it answers three things over plain HTTP:
@@ -184,11 +216,12 @@ and a path that would escape it is refused.
    host as `deviceJoined`, and again as `deviceLeft` when it detaches.
 6. **Take the rooms offline when the host goes.** The phones show the room
    as offline and come back when it returns.
-7. **Bind each host to one machine.** A host's first `open` binds it to a
-   machine, and every machine-scoped operation it sends afterwards applies to
-   that machine alone. Room and pairing ids are only unique *within* a
-   machine, so without the binding one host's `close` would close every
-   machine's room with that id.
+7. **Bind each host to one machine.** A host's `?machine=` query binds it at
+   the upgrade; without one, its first `open` binds it. Every machine-scoped
+   operation it sends afterwards applies to that machine alone, and an `open`
+   for another machine is dropped. Room and pairing ids are only unique
+   *within* a machine, so without the binding one host's `close` would close
+   every machine's room with that id.
 8. **Give every room and pairing channel an owner.** A room belongs to the
    window that opened it, and a pairing channel to the window that announced
    it; their traffic goes to that window. A second window cannot open a room
