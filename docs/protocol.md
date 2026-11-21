@@ -120,6 +120,14 @@ exactly what it does.
 | `rooms` | `rooms[]` | The machine's online rooms. |
 | `frame` | `room`, `device`, `ct` | A ciphertext for this device. |
 
+### Relay → pairing session
+
+A pairing session is the phone, while it pairs.
+
+| Op | Fields | Meaning |
+|---|---|---|
+| `pairFrame` | `pairId`, `ct` | The host's answer on the pairing channel — the device id and the device key. |
+
 ### Device → relay
 
 | Op | Fields | Meaning |

@@ -13,9 +13,18 @@ import { describe, expect, it } from 'vitest';
 import { createCloudflareHarness, createNodeHarness } from './harness.js';
 import { runRelaySuite } from './suite.js';
 import {
+  RELAY_DEVICE_OPS,
+  RELAY_HOST_OPS,
   RELAY_MAX_CT_CHARS,
+  RELAY_MAX_MESSAGE_BYTES,
+  RELAY_TO_DEVICE_OPS,
+  RELAY_TO_HOST_OPS,
+  RELAY_TO_PAIR_OPS,
+  byteLengthOfText,
   decodeRelayEnvelope,
+  decodedLengthOf,
   encodeRelayEnvelope,
+  isFrameWithinLimit,
   parseRelayEnvelope,
 } from '../src/core/envelope.js';
 
@@ -23,6 +32,96 @@ runRelaySuite('Node target', createNodeHarness);
 runRelaySuite('Cloudflare target', createCloudflareHarness);
 
 describe('envelope', () => {
+  it('lists every op each side may send', () => {
+    // The lists are the contract's own summary of what may be sent. They
+    // are the part two copies of the envelope drift apart on — the relay's
+    // list of the host's ops was once missing `pairFrame`, an op the host
+    // does send. Pinning them exactly means a new op has to be listed
+    // deliberately, in both copies.
+    expect([...RELAY_HOST_OPS].sort()).toEqual([
+      'close',
+      'devices',
+      'frame',
+      'open',
+      'pairClose',
+      'pairFrame',
+      'pairOpen',
+    ]);
+    expect([...RELAY_DEVICE_OPS].sort()).toEqual(['frame', 'pairFrame']);
+    expect([...RELAY_TO_HOST_OPS].sort()).toEqual([
+      'deviceJoined',
+      'deviceLeft',
+      'frame',
+      'pairFrame',
+    ]);
+    expect([...RELAY_TO_DEVICE_OPS].sort()).toEqual(['frame', 'rooms']);
+    // The pairing session — the phone, while it pairs — gets the host's
+    // answer on the pairing channel. The behaviour suite routes it in both
+    // directions, against both targets.
+    expect([...RELAY_TO_PAIR_OPS].sort()).toEqual(['pairFrame']);
+  });
+
+  it('counts a message in bytes, not in characters', () => {
+    // Multi-byte characters make a message larger than it looks: the limit
+    // is on the bytes, so a message that fits in characters can still be
+    // over the cap.
+    const text = `{"op":"frame","room":"r1","ct":"${'é'.repeat(RELAY_MAX_MESSAGE_BYTES - 100)}"}`;
+    expect(text.length).toBeLessThan(RELAY_MAX_MESSAGE_BYTES);
+    expect(byteLengthOfText(text)).toBeGreaterThan(RELAY_MAX_MESSAGE_BYTES);
+
+    const parsed = decodeRelayEnvelope(text);
+    expect(parsed.ok).toBe(false);
+    if (!parsed.ok) expect(parsed.reason).toContain('size limit');
+  });
+
+  it('computes the size of a text in bytes', () => {
+    expect(byteLengthOfText('abc')).toBe(3);
+    expect(byteLengthOfText('é')).toBe(2);
+    expect(byteLengthOfText('')).toBe(0);
+  });
+
+  it('accepts a message that is exactly at the size limit', () => {
+    // The limit is inclusive, and the trailing spaces are what make the
+    // message exactly that long — JSON ignores them.
+    const envelope = '{"op":"frame","room":"r1","device":"d1","ct":"AAAA"}';
+    const text = envelope + ' '.repeat(RELAY_MAX_MESSAGE_BYTES - envelope.length);
+    expect(byteLengthOfText(text)).toBe(RELAY_MAX_MESSAGE_BYTES);
+
+    const parsed = decodeRelayEnvelope(text);
+    expect(parsed.ok).toBe(true);
+  });
+
+  it('refuses a message that is one byte over the size limit', () => {
+    const envelope = '{"op":"frame","room":"r1","device":"d1","ct":"AAAA"}';
+    const text = envelope + ' '.repeat(RELAY_MAX_MESSAGE_BYTES - envelope.length + 1);
+
+    const parsed = decodeRelayEnvelope(text);
+    expect(parsed.ok).toBe(false);
+    if (!parsed.ok) expect(parsed.reason).toContain('size limit');
+  });
+
+  it('refuses an oversized message before it parses it', () => {
+    // The size is checked first, so the reason is the size and not the
+    // syntax: an oversized message must not cost a parse.
+    const text = 'x'.repeat(RELAY_MAX_MESSAGE_BYTES + 1);
+    const parsed = decodeRelayEnvelope(text);
+    expect(parsed.ok).toBe(false);
+    if (!parsed.ok) expect(parsed.reason).toContain('size limit');
+  });
+
+  it('computes the size of a base64 string without decoding it', () => {
+    expect(decodedLengthOf('AAAA')).toBe(3);
+    expect(decodedLengthOf('AAA=')).toBe(2);
+    expect(decodedLengthOf('AA==')).toBe(1);
+    expect(decodedLengthOf('')).toBe(0);
+  });
+
+  it('says whether a ciphertext is within the frame cap', () => {
+    expect(isFrameWithinLimit('AAAA')).toBe(true);
+    expect(isFrameWithinLimit('A'.repeat(RELAY_MAX_CT_CHARS + 4))).toBe(false);
+    expect(isFrameWithinLimit('****')).toBe(false);
+  });
+
   it('round-trips through JSON', () => {
     const envelope = { op: 'frame', room: 'r1', device: 'd1', ct: 'AAAA' } as const;
     const parsed = decodeRelayEnvelope(encodeRelayEnvelope(envelope));

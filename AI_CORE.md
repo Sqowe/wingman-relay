@@ -22,10 +22,14 @@ Adapter rules live in [AI_NODE_TARGET.md](AI_NODE_TARGET.md) and
 
 ## The envelope is a contract, kept by hand
 
-- `src/core/envelope.ts` is a **copy** of the extension's `src/shared/remote-envelope.ts`. The two
-  repositories cannot import each other — the extension is published to the Marketplace, the relay
-  is cloned from source by whoever deploys it. When the envelope changes, change it in both places
-  in the same commit.
+- `src/core/envelope.ts` is the **source** of the contract; the extension's `src/shared/remote-envelope.ts`
+  is a **copy** of it. The two repositories cannot import each other — the extension is published to
+  the Marketplace, the relay is cloned from source by whoever deploys it — so the contract is kept in
+  step by hand. `npm run check:envelope` compares the two bodies and fails when they drift apart;
+  the default location of the other copy is `../sqowe-wingman/src/shared/remote-envelope.ts`, and
+  `--path` or `--url` point it elsewhere.
+- When the envelope changes: change it here, copy the body into the extension, and change both in
+  the same commit. A change that touches only one side is a change that breaks the contract.
 - Keep every change backward compatible: new ops may be added, existing ops keep their meaning, and
   no field is ever repurposed. A self-hosted relay lags behind the Marketplace extension by
   however long its owner takes to update, so the extension must keep working with an older relay.
@@ -34,7 +38,8 @@ Adapter rules live in [AI_NODE_TARGET.md](AI_NODE_TARGET.md) and
 - Parse strictly. An unknown op or a malformed field is dropped, never half-understood: a partially
   understood frame would put ciphertext on the wire that the other end cannot open.
 - A new op touches four places: the envelope union, `parseRelayEnvelope`, and the op lists
-  (`RELAY_HOST_OPS`, `RELAY_DEVICE_OPS`, `RELAY_TO_HOST_OPS`, `RELAY_TO_DEVICE_OPS`).
+  (`RELAY_HOST_OPS`, `RELAY_DEVICE_OPS`, `RELAY_TO_HOST_OPS`, `RELAY_TO_DEVICE_OPS`). The lists are
+  pinned by a test, so an op that is added to the parser but not to the list fails the suite.
 - Every id goes through `isId` (non-empty, ≤ `RELAY_MAX_ID_CHARS`), every ciphertext through
   `isCiphertext`. The ciphertext cap is on the **decoded** size — base64 is a third larger than what
   it encodes, so the encoded length is not the limit.

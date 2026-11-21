@@ -11,6 +11,14 @@ dist/
 # Test and coverage output
 coverage/
 
+# The loader installation's own files — the lock (a directory, with the
+# process id of the installer inside), and the staging and the backup of an
+# installation that is running or was cut short.
+.loader.lock/
+.loader.lock
+.loader.staging.*
+.loader.previous.*
+
 # Editors and OS noise
 .DS_Store
 Thumbs.db

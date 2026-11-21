@@ -15,6 +15,6 @@
     "noUncheckedIndexedAccess": false,
     "types": ["node"]
   },
-  "include": ["src/core", "src/node", "test"],
+  "include": ["src/core", "src/node", "scripts", "test"],
   "exclude": ["src/cf"]
 }

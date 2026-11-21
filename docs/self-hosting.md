@@ -203,6 +203,29 @@ the loader changes, which should be rare.
 Until they are copied, the relay serves a placeholder page that says so — the
 relay itself works, the phone simply cannot pair yet.
 
+### Copying the loader
+
+The copy is a command, not a ritual:
+
+```
+npm run copy:loader
+```
+
+It installs the built loader from the Sqowe Wingman repository
+(`../sqowe-wingman/dist/remote-loader`) into `loader/`. Point it elsewhere
+with `--from`, and state the version with `--version`:
+
+```
+npm run copy:loader -- --from ../sqowe-wingman/dist/remote-loader
+npm run copy:loader -- --from ~/Downloads/wingman-loader --version 1.2.0
+```
+
+The copy refuses an incomplete loader — a loader installed half-way would
+break the phone's page, and the relay would say nothing about it — and it
+writes `loader/VERSION`, which records what was installed and when. That is
+the first thing to look at when the phone says "update your relay": the
+notice means the loader served here is older than the extension expects.
+
 The copy is rare on purpose: the phone's UI never lags behind, because the
 extension delivers it through the encrypted channel. The loader is the one
 part of the system that can be old, and it is versioned so that an old

@@ -19,3 +19,45 @@
 #   sw.js
 #   icon-192.png
 #   icon-512.png
+
+## How the files get here
+
+The Sqowe Wingman repository builds them; this repository only serves them.
+The copy is a command, not a ritual:
+
+```
+npm run copy:loader
+```
+
+It takes the built loader from `../sqowe-wingman/dist/remote-loader` — the
+path the extension's build writes — and installs it here. Point it elsewhere
+with `--from`:
+
+```
+npm run copy:loader -- --from ../sqowe-wingman/dist/remote-loader
+npm run copy:loader -- --from ~/Downloads/wingman-loader --version 1.2.0
+```
+
+What it does:
+
+- **Refuses an incomplete loader.** Every file has to be there and none of
+  them may be empty. A loader installed half-way would break the phone's
+  page, and the relay would say nothing about it.
+- **Stages the installation** and swaps it into place, so a failure leaves
+  the relay serving the loader it served before — never half of one loader
+  and half of another.
+- **Recovers an interrupted installation.** If a copy was cut short, the
+  previous loader is put back before anything else. The lock of the
+  installation that was cut short is *not* taken over — the command says
+  which process it belonged to and how to remove it, because taking a lock
+  over would leave the path free for a second installer.
+- **Copies exactly the loader's files.** A stray file in the source is not
+  copied, and a file of an older loader is removed: the relay serves
+  everything in this directory, so a stray file would become a URL on the
+  relay's public interface. This `README.md` is the one file that stays.
+- **Writes `VERSION`**: which loader was installed and when. The operator
+  needs it when the phone says "update your relay" — that notice means the
+  loader served here is older than the extension expects.
+
+Until the loader is built, `index.html` is a placeholder that says so. The
+relay itself works; the phone simply cannot pair yet.

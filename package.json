@@ -13,6 +13,8 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.cf.json",
     "test": "vitest run",
     "test:watch": "vitest",
+    "check:envelope": "tsx scripts/check-envelope.ts",
+    "copy:loader": "tsx scripts/copy-loader.ts",
     "start": "node dist/node/index.js",
     "dev": "tsx src/node/index.ts"
   },

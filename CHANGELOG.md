@@ -35,8 +35,44 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `docs/protocol.md` — the whole contract with the extension — and
   `docs/self-hosting.md` — how to deploy it, with the free-tier arithmetic
   and the date it was checked.
+- An **envelope check**: `npm run check:envelope` compares this repository's
+  `src/core/envelope.ts` with the extension's copy of it and fails when
+  their bodies drift apart. The two cannot import each other — the
+  extension is published to the Marketplace, the relay is cloned from source
+  by whoever deploys it — so the contract is kept in step by hand, and this
+  is the guard on that. The other copy is looked for at
+  `../sqowe-wingman/src/shared/remote-envelope.ts`; `--path` and `--url`
+  point it elsewhere.
+- The relay's `src/core/envelope.ts` is now the **source** of the contract
+  and the extension's file is the copy — the two headers used to claim the
+  opposite of each other.
+- A **loader copy command**: `npm run copy:loader` installs the phone's page
+  — the loader, the manifest, the service worker and the icons — from the
+  Sqowe Wingman repository into `loader/`. It refuses an incomplete loader,
+  copies exactly the loader's files, removes the files of an older loader,
+  and writes `loader/VERSION`: what was installed and when. That is the
+  first thing to look at when the phone says "update your relay".
+  The installation is **staged and swapped into place**, so a failure
+  anywhere leaves the relay serving the loader it served before — never
+  half of one loader and half of another. One installation runs at a time
+  (the lock is a directory, and creating one is atomic), and an
+  installation that was cut short is recovered by the next run — before it
+  looks at anything else. The lock itself is never taken over
+  automatically: that would leave the path free for a second installer,
+  and the operator is told how to remove it instead.
 
 ### Fixed
+
+- **The relay's list of the ops a host may send was missing `pairFrame`.**
+  The host does send it — a pairing frame on its way to the phone — and the
+  router forwards it; only the list, the contract's own summary of what may
+  be sent, was stale. The two copies of the envelope had drifted apart, and
+  the envelope check is what showed it. The op lists are pinned by a test
+  now, so an op added to the parser but not to a list fails the suite.
+- **The contract did not say what the relay sends to a pairing session.**
+  The host's answer on the pairing channel — the device id and the device
+  key — travels back to the phone as a `pairFrame`, and no list said so.
+  `RELAY_TO_PAIR_OPS` says it now, and the protocol document has the row.
 
 - **The Node target bound a host to a machine the contract said it ignored.**
   The host's `?machine=` query binds the host at the upgrade, so its first

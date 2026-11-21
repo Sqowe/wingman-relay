@@ -19,19 +19,22 @@
  *   connection is, and tags the frame with that id when it forwards to the
  *   host.
  *
- * ## A note on keeping this in step with the extension
+ * ## This file is the source; the extension holds the copy
  *
- * This file is a **copy** of the extension's own
- * `src/shared/remote-envelope.ts`. The two repositories cannot import each
- * other — the extension is published to the Marketplace, the relay is cloned
- * from source by whoever deploys it — so the contract is maintained by hand
- * on both sides.
+ * The extension's `src/shared/remote-envelope.ts` is a **copy** of this file.
+ * The two repositories cannot import each other — the extension is published
+ * to the Marketplace, the relay is cloned from source by whoever deploys it
+ * — so the contract is kept in step by hand.
  *
- * When the envelope changes, change it in both places in the same commit, and
- * keep it backward compatible: a self-hosted relay lags behind the extension
- * by however long its owner takes to update, and the extension must keep
- * working with an older relay (saying "update your relay" rather than
- * failing obscurely). The envelope version lives in the path (`/ws/v1/…`).
+ * `npm run check:envelope` compares the two and fails when their bodies
+ * drift apart. When the envelope changes: change it here, copy the body into
+ * the extension, and change both in the same commit.
+ *
+ * Keep every change backward compatible: a self-hosted relay lags behind the
+ * extension by however long its owner takes to update, and the extension
+ * must keep working with an older relay (saying "update your relay" rather
+ * than failing obscurely). The envelope version lives in the path
+ * (`/ws/v1/…`).
  *
  * See `docs/protocol.md` and `docs/design/remote-control.md` §5.1 in the
  * extension repository.
@@ -52,10 +55,12 @@ export const RELAY_PAIR_PATH = '/ws/v1/pair';
 /**
  * Maximum size of one frame, in bytes of ciphertext.
  *
- * 1 MiB is conservative: Cloudflare's Durable Objects allow considerably
- * more, but the smaller cap keeps a frame comfortably inside a base64
- * payload and bounds what a misbehaving peer can push through the relay in
- * one message.
+ * The relay enforces it, and the host enforces it before sending, so an
+ * oversized frame is refused at the sender rather than dropped in the middle
+ * of a connection. 1 MiB is conservative: Cloudflare's Durable Objects now
+ * allow considerably more, but the smaller cap keeps a frame comfortably
+ * inside a base64 payload and bounds what a misbehaving peer can push through
+ * the relay in one message.
  */
 export const RELAY_MAX_FRAME_BYTES = 1_048_576;
 
@@ -75,7 +80,7 @@ export const RELAY_MAX_CT_CHARS = Math.ceil(RELAY_MAX_FRAME_BYTES / 3) * 4;
  * {@link RELAY_MAX_FRAME_BYTES}. On the wire that ciphertext travels as
  * base64, which is about a third larger, plus the JSON envelope around it.
  *
- * The limit has to be the same on both targets, and it has to be checked
+ * The limit has to be the same on both ends, and it has to be checked
  * *before* the message is decoded and parsed: an oversized frame must not
  * cost a parse.
  */
@@ -197,12 +202,19 @@ export const RELAY_HOST_OPS: readonly RelayOp[] = [
   'frame',
   'pairOpen',
   'pairClose',
+  'pairFrame',
 ];
 
 /** The ops a device sends. */
 export const RELAY_DEVICE_OPS: readonly RelayOp[] = ['frame', 'pairFrame'];
 
-/** The ops the relay sends to the host. */
+/**
+ * The ops the relay sends to the host.
+ *
+ * `rooms` is *not* here: the relay reports a machine's online rooms to its
+ * **devices** (a device needs to know which windows it can attach to), while
+ * the host knows its own rooms already.
+ */
 export const RELAY_TO_HOST_OPS: readonly RelayOp[] = [
   'frame',
   'deviceJoined',
@@ -212,6 +224,15 @@ export const RELAY_TO_HOST_OPS: readonly RelayOp[] = [
 
 /** The ops the relay sends to a device. */
 export const RELAY_TO_DEVICE_OPS: readonly RelayOp[] = ['frame', 'rooms'];
+
+/**
+ * The ops the relay sends to a pairing session.
+ *
+ * A pairing session is the phone, while it pairs. The host's answer on the
+ * pairing channel — the device id and the device key — travels back to the
+ * phone as a `pairFrame`, and this list is where that is said.
+ */
+export const RELAY_TO_PAIR_OPS: readonly RelayOp[] = ['pairFrame'];
 
 // ─── Parsing ─────────────────────────────────────────────────────────────────
 
@@ -226,7 +247,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 /** True for a non-empty string within the id length cap. */
-export function isId(value: unknown): value is string {
+function isId(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0 && value.length <= RELAY_MAX_ID_CHARS;
 }
 
@@ -243,18 +264,27 @@ export function isCiphertext(value: unknown): value is string {
   if (value.length === 0 || value.length > RELAY_MAX_CT_CHARS) return false;
   if (value.length % 4 !== 0) return false;
   if (!/^[A-Za-z0-9+/]*={0,2}$/.test(value)) return false;
-  const padding = value.endsWith('==') ? 2 : value.endsWith('=') ? 1 : 0;
-  const decoded = (value.length / 4) * 3 - padding;
-  return decoded <= RELAY_MAX_FRAME_BYTES;
+  return decodedLengthOf(value) <= RELAY_MAX_FRAME_BYTES;
+}
+
+/**
+ * The number of bytes a base64 string decodes to.
+ *
+ * Computed from the encoded length and the padding — no decoding, so it
+ * costs nothing on a message that is about to be rejected.
+ */
+export function decodedLengthOf(base64: string): number {
+  const padding = base64.endsWith('==') ? 2 : base64.endsWith('=') ? 1 : 0;
+  return (base64.length / 4) * 3 - padding;
 }
 
 /**
  * Parse an envelope received from a peer.
  *
  * Strict on purpose: a peer is not trusted, so an unknown op or a malformed
- * field is dropped rather than half-understood. A partial understanding of a
- * frame is worse than none — it would put a ciphertext on the wire that the
- * other end cannot open.
+ * field is dropped (and logged by the caller) rather than half-understood. A
+ * partial understanding of a frame is worse than none — it would put a
+ * ciphertext on the wire that the other end cannot open.
  */
 export function parseRelayEnvelope(raw: unknown): RelayParseResult {
   if (!isPlainObject(raw)) return { ok: false, reason: 'not an object' };
@@ -327,9 +357,28 @@ export function parseRelayEnvelope(raw: unknown): RelayParseResult {
   }
 }
 
-/** Serialise an envelope to the JSON text that goes on the wire. */
+/**
+ * Serialise an envelope to the JSON text that goes on the wire.
+ *
+ * The relay frames are JSON *text* frames, not binary: a text frame keeps
+ * the relay's routing inspectable in a log and keeps the protocol readable
+ * for anyone auditing what their own relay does.
+ */
 export function encodeRelayEnvelope(envelope: RelayEnvelope): string {
   return JSON.stringify(envelope);
+}
+
+/** The UTF-8 encoder, for measuring a text in bytes. */
+const utf8Encoder = new TextEncoder();
+
+/**
+ * The size of a text in bytes, as UTF-8.
+ *
+ * A JavaScript string counts characters, not bytes, and the limit is in
+ * bytes — a string of multi-byte characters is larger than it looks.
+ */
+export function byteLengthOfText(text: string): number {
+  return utf8Encoder.encode(text).length;
 }
 
 /**
@@ -337,8 +386,22 @@ export function encodeRelayEnvelope(envelope: RelayEnvelope): string {
  *
  * A frame that is not valid JSON is rejected the same way a malformed
  * envelope is — the peer is untrusted.
+ *
+ * The size is checked **before** the message is parsed: an oversized frame
+ * must not cost a parse, and the contract puts the limit on the message, not
+ * only on the ciphertext inside it.
  */
 export function decodeRelayEnvelope(text: string): RelayParseResult {
+  // The cheap bound comes first: the UTF-8 length is never smaller than the
+  // number of UTF-16 code units, so a text that is already too long cannot
+  // be small enough. An oversized message must not cost an encoding — let
+  // alone a parse.
+  if (text.length > RELAY_MAX_MESSAGE_BYTES) {
+    return { ok: false, reason: 'the message is beyond the size limit' };
+  }
+  if (byteLengthOfText(text) > RELAY_MAX_MESSAGE_BYTES) {
+    return { ok: false, reason: 'the message is beyond the size limit' };
+  }
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
@@ -346,4 +409,16 @@ export function decodeRelayEnvelope(text: string): RelayParseResult {
     return { ok: false, reason: 'not valid JSON' };
   }
   return parseRelayEnvelope(parsed);
+}
+
+/**
+ * True when the ciphertext of an envelope is within the frame cap.
+ *
+ * Checked by the sender before it puts a frame on the wire, so an oversized
+ * frame is refused at the source rather than dropped by the relay in the
+ * middle of a connection. The same check the parser applies, so both ends
+ * of the wire agree on where the limit is.
+ */
+export function isFrameWithinLimit(ct: string): boolean {
+  return isCiphertext(ct);
 }
