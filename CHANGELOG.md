@@ -6,6 +6,48 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed — revision 1 of the `v1` contract
+
+From an audit of the relay against the extension's design, before anything
+was published:
+
+- **A window that reconnected lost its room.** After a network change the
+  extension connects again at once with the same room id, while the relay
+  still holds the old connection (the keep-alive notices only after up to two
+  intervals). The new connection's `open` was dropped as "a room another
+  window already owns", the phone's frames went to the dead connection, and
+  when that connection was finally closed the room disappeared — with the
+  window still believing it was online. A newer connection of the same
+  machine now takes the room over: the phones see the room go offline and
+  come back, and the old connection is closed once it holds no room.
+- **A phone could not tell why it was refused.** A browser does not show a
+  page the HTTP status of a refused WebSocket upgrade, so "unpaired" looked
+  exactly like "the computer is off" and the phone would retry for ever. A
+  phone is now accepted and closed at once with a close code it can read:
+  `4503` machine offline (also while no connected window has announced its
+  devices — a list announced by a connection that has gone away, including
+  the one a reconnecting window replaced, admits nobody), `4403` not paired,
+  `4404` unknown pairing channel (also a channel restored from storage whose
+  window did not come back). The same codes close a connected phone when the
+  same thing becomes true of it.
+- **The relay greets a host with its revision** (`welcome`, revision 1), so
+  the extension can tell an older relay apart — the path alone cannot, since
+  an older `v1` relay silently drops an op it does not know.
+- **A window could write into another window's room**, and send on another
+  window's pairing channel; the extension's test relay already refused both,
+  so the real relay was the weaker of the two. Both are dropped now.
+- **A device's connection could carry pairing frames** to any open pairing
+  channel of its machine. Pairing has its own connection, admitted for one
+  channel; `RELAY_DEVICE_OPS` is `frame` only, and the new `RELAY_PAIR_OPS`
+  lists what a pairing session sends.
+- The free-plan arithmetic in the self-hosting guide counted every WebSocket
+  message as a request; it is every twenty *incoming* ones, and outgoing
+  messages are free. The guide also notes that refused requests for made-up
+  machine ids still count.
+- The copy of the extension's design document under `docs/design/` is gone:
+  it was a third description of the contract, and it would have published a
+  private document. `docs/protocol.md` is the one full description now.
+
 ### Added
 
 - The relay: a self-hosted dumb pipe that routes encrypted frames between a

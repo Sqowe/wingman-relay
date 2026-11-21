@@ -19,12 +19,18 @@ where this sits; this file is the coding contract. The routing rules live in
   routing code. The bound is on the **message**, so it must allow for the base64 the ciphertext
   travels in.
 
-## Refuse before the upgrade
+## Refuse before anything is routed
 
-- A refused connection is refused **as an HTTP error on the upgrade**, not accepted and then
-  closed: the caller learns at once that it has no business being here, and no ciphertext is ever
-  exchanged with a stranger. `rejectUpgrade()` writes the status line and destroys the socket —
-  never a bare close, which the client cannot tell from a dropped connection.
+- A host, a malformed request and a request over the rate limit are refused **as an HTTP error on
+  the upgrade**. `rejectUpgrade()` writes the status line and destroys the socket — never a bare
+  close, which the client cannot tell from a dropped connection.
+- A **phone** — a device or a pairing session — that may not connect is accepted and closed at
+  once with the close code from the core (`deviceRefusal` / `pairRefusal`), through
+  `_refuseAfterUpgrade()`. A browser shows a page the close code but not the HTTP status, so this
+  is the only refusal a phone can explain to its user. The socket is never registered with the
+  router and nothing but the close is sent on it; it is tracked only so `stop()` can tear it down.
+  The code and the words come from the core, never from here — both targets must refuse a phone
+  identically.
 - The host's token is checked **before** the upgrade, compared in full
   (`Authorization: Bearer <token>`) — no prefix match, no partial comparison, no fallback that lets
   an empty token through.
@@ -32,9 +38,10 @@ where this sits; this file is the coding contract. The routing rules live in
   must name the same machine, and an `open` for another one is dropped by the core. The extension
   always sends the query; the Cloudflare target needs it for the routing itself, and the Node
   target uses it to bind before a single frame is exchanged.
-- A device is refused with 403 unless the machine has a host online **and** the host has announced
-  that device id; a pairing session likewise for its `pairId`. Missing `machine`/`device`
-  parameters are a 400, not a guess.
+- A device is admitted only when the core's `deviceAdmission` says `ok` — a host online that has
+  announced that device id; a pairing session likewise through `pairAdmission`. Missing
+  `machine`/`device`/`pair` parameters are a 400, not a guess. The rate limit is checked first and
+  stays an HTTP 429: a request over the limit must not cost an accepted connection.
 - The rate limit applies to **every** upgrade path, not only the host's: the limit exists to keep
   a stranger from opening connections in bulk, whichever endpoint they aim at.
 - The limiter buckets per client address and drops expired buckets instead of keeping them for
@@ -43,7 +50,8 @@ where this sits; this file is the coding contract. The routing rules live in
 ## Serving the phone's page
 
 - The relay is not a website: `/pair` and `/` serve the loader's page, `/healthz` answers `ok`,
-  and everything else is a 404.
+  any other path serves the file of that name from `loaderDir` if there is one, and everything else
+  is a 404. Every file in `loaderDir` is therefore a public URL.
 - Every served path is resolved and then checked to be **inside** `loaderDir` — a request must not
   be able to walk out of the directory (`../../etc/passwd`).
 - Content types are explicit per extension; anything unknown falls back to

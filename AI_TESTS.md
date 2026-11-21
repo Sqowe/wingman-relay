@@ -31,8 +31,15 @@ contract. The rules for the code under test live in [AI_CORE.md](AI_CORE.md),
   not the routing core directly: that is what covers the dispatch, the socket identity and the
   restore-before-admission behaviour, which is where the interesting failures live.
 - A device may connect a moment after the host announced it, because the announcement is
-  processed asynchronously. The harness retries briefly — the refusal is legitimate, not a
+  processed asynchronously. The suite retries briefly — the refusal is legitimate, not a
   failure.
+- A refused **phone** is a connection that opens and is closed at once with a code, so "the
+  connection opened" is not "the relay admitted it". Assert a refusal with `waitClose()` and the
+  `RELAY_CLOSE_*` constant, and an admission by the first envelope (a device is sent the rooms at
+  once). The fake Durable Object context answers a refusal with a non-OK status, so a test that
+  expected admission fails instead of passing on a refused socket.
+- Every host test starts by reading the `welcome` — it is the first thing on a new host
+  connection.
 - A test that needs a client that **does not** behave like a well-mannered one speaks the
   WebSocket handshake by hand over a raw socket: a `ws` client answers a ping automatically, so
   the only way to test that the relay gives up on a dead connection is a client that stays silent.

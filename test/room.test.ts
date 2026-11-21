@@ -10,7 +10,13 @@
 import { describe, expect, it } from 'vitest';
 import { MachineRoomCore, type RoomContext } from '../src/cf/room.js';
 import type { SessionSocket, SessionStorage } from '../src/cf/session.js';
-import { decodeRelayEnvelope, type RelayEnvelope } from '../src/core/envelope.js';
+import {
+  RELAY_CLOSE_MACHINE_OFFLINE,
+  RELAY_CLOSE_NOT_PAIRED,
+  RELAY_CLOSE_UNKNOWN_PAIRING,
+  decodeRelayEnvelope,
+  type RelayEnvelope,
+} from '../src/core/envelope.js';
 
 const MACHINE = 'machine-1';
 const TOKEN = 'relay-token-for-tests';
@@ -76,11 +82,21 @@ class FakeContext implements RoomContext {
   public readonly sockets: FakeSocket[] = [];
   /** The object's storage — it survives a hibernation too. */
   public readonly storage = new FakeStorage();
+  /** The phones refused with a close code, in order. */
+  public readonly refusals: Array<{ code: number; reason: string }> = [];
 
   public acceptWebSocket(): { response: Response; socket: SessionSocket } {
     const socket = new FakeSocket();
     this.sockets.push(socket);
     return { response: new Response(null), socket };
+  }
+
+  public refuseWebSocket(code: number, reason: string): Response {
+    this.refusals.push({ code, reason });
+    // The real Worker answers 101 and closes at once; `Response` does not
+    // allow 101, and a non-OK status keeps a test that expected admission
+    // from passing on a refusal.
+    return new Response(null, { status: 499 });
   }
 
   public getWebSockets(): SessionSocket[] {
@@ -131,15 +147,64 @@ describe('MachineRoomCore', () => {
     expect(response.status).toBe(409);
   });
 
-  it('refuses a device the host has not announced', async () => {
+  it('refuses a device the host has not announced, with a close code', async () => {
     const context = new FakeContext();
     const core = new MachineRoomCore(context, { RELAY_TOKEN: TOKEN });
-    await core.fetch(upgradeRequest('/ws/v1/host', { machine: MACHINE }));
+    const host = await core.fetch(upgradeRequest('/ws/v1/host', { machine: MACHINE }));
+    expect(host.ok).toBe(true);
 
+    // Before the host has said who may connect, the machine is not ready.
+    await core.fetch(upgradeRequest('/ws/v1/device', { machine: MACHINE, device: 'stranger' }));
+    expect(context.refusals.at(-1)).toEqual({
+      code: RELAY_CLOSE_MACHINE_OFFLINE,
+      reason: 'machine offline',
+    });
+
+    // Once it has, a device not on the list is not paired.
+    await core.webSocketMessage(
+      context.sockets[0],
+      JSON.stringify({ op: 'devices', machine: MACHINE, devices: ['d1'] }),
+    );
     const response = await core.fetch(
       upgradeRequest('/ws/v1/device', { machine: MACHINE, device: 'stranger' }),
     );
-    expect(response.status).toBe(403);
+    expect(response.ok).toBe(false);
+    expect(context.refusals.at(-1)).toEqual({ code: RELAY_CLOSE_NOT_PAIRED, reason: 'not paired' });
+    // A refused phone never becomes one of the object's sockets.
+    expect(context.sockets).toHaveLength(1);
+  });
+
+  it('refuses a pairing session for a channel that is not open, with a close code', async () => {
+    const context = new FakeContext();
+    const core = new MachineRoomCore(context, { RELAY_TOKEN: TOKEN });
+    await core.fetch(upgradeRequest('/ws/v1/pair', { machine: MACHINE, pair: 'p1' }));
+    expect(context.refusals.at(-1)).toEqual({
+      code: RELAY_CLOSE_MACHINE_OFFLINE,
+      reason: 'machine offline',
+    });
+
+    await core.fetch(upgradeRequest('/ws/v1/host', { machine: MACHINE }));
+    await core.fetch(upgradeRequest('/ws/v1/pair', { machine: MACHINE, pair: 'p1' }));
+    expect(context.refusals.at(-1)).toEqual({
+      code: RELAY_CLOSE_UNKNOWN_PAIRING,
+      reason: 'unknown pairing channel',
+    });
+  });
+
+  it('remembers across a hibernation that the devices were announced', async () => {
+    const context = new FakeContext();
+    const core = new MachineRoomCore(context, { RELAY_TOKEN: TOKEN });
+    await core.fetch(upgradeRequest('/ws/v1/host', { machine: MACHINE }));
+    await core.webSocketMessage(
+      context.sockets[0],
+      JSON.stringify({ op: 'devices', machine: MACHINE, devices: [] }),
+    );
+
+    // The object wakes with no memory: an empty list that was announced is
+    // still "no devices", not "not said yet".
+    const woken = new MachineRoomCore(context, { RELAY_TOKEN: TOKEN });
+    await woken.fetch(upgradeRequest('/ws/v1/device', { machine: MACHINE, device: 'd1' }));
+    expect(context.refusals.at(-1)?.code).toBe(RELAY_CLOSE_NOT_PAIRED);
   });
 
   it('admits a device the host has announced', async () => {

@@ -12,9 +12,10 @@ which parts are stable vs. likely to change.
 The relay is a dumb pipe. It moves ciphertext it cannot read, stores nothing, and understands
 nothing about what it carries.
 
-> Status: **implemented and in use** — the routing core, both deployment targets (Node/Docker and
-> Cloudflare Workers/Durable Objects), the protocol contract and the self-hosting guide are built.
-> One behaviour suite (113 tests) runs against both targets.
+> Status: **implemented, not yet used by a released extension** — the routing core, both deployment
+> targets (Node/Docker and Cloudflare Workers/Durable Objects), the protocol contract and the
+> self-hosting guide are built; the extension's side of the connection and the phone's loader are
+> still to come. One behaviour suite runs against both targets (214 tests in all).
 
 This document does **not** define coding rules — see §8.
 
@@ -26,8 +27,13 @@ exactly three things — accept a WebSocket, decide whether it may be admitted, 
 the core. Everything the protocol says a relay must do lives in the core, so the two deployments
 cannot drift apart.
 
-The second idea is **refuse early**. A connection that has no business being here is refused as an
-HTTP error before the WebSocket handshake, so no ciphertext is ever exchanged with a stranger.
+The second idea is **refuse early**. A connection that has no business being here is refused before
+anything is routed on it, so no ciphertext is ever exchanged with a stranger. A host, a malformed
+request and a request over the rate limit are refused as an HTTP error before the WebSocket
+handshake. A phone is accepted and closed at once with a close code instead — `4503` machine
+offline, `4403` not paired, `4404` unknown pairing channel — because a browser shows a page the
+close code but never the HTTP status, and without it a phone could not tell "unpaired" from "the
+computer is off".
 
 ```
   VS Code                                  the relay                         phone
@@ -133,15 +139,16 @@ The host comes online, announces its machine and its allow-list, and the phone j
  host (VS Code)                        relay                            device (phone)
      │  GET /ws/v1/host?machine=M   (Authorization: Bearer <token>)
      │ ──────────────────────────────► │  token checked before the upgrade → 401
-     │ ◄────────────────────────────── │  101
+     │ ◄────────────────────────────── │  101, then {"op":"welcome","rev":1}
      │  {"op":"open","machine":"M","room":"R"}
      │ ──────────────────────────────► │  host bound to M; room R owned by this window
      │  {"op":"devices","machine":"M","devices":["D"]}
      │ ──────────────────────────────► │  allow-list for M
      │                                   │
-     │  GET /ws/v1/device?machine=M&device=D
-     │ ──────────────────────────────► │  refused (403) unless the host announced D
-     │ ◄────────────────────────────── │  101, then {"op":"rooms","rooms":["R"]}
+     │                                   │ ◄────────────────────────── │ GET /ws/v1/device?machine=M&device=D
+     │                                   │  101; closed at once with 4403 (not on the list)
+     │                                   │  or 4503 (no window / list not announced yet);
+     │                                   │  otherwise {"op":"rooms","rooms":["R"]} ──────► │
      │                                   │
      │  {"op":"frame","room":"R","device":"D","ct":"<base64>"}
      │ ──────────────────────────────► │ ──── forwarded verbatim ────► │
@@ -200,9 +207,10 @@ pairing sessions — and the reason is in [AI_CF_TARGET.md](AI_CF_TARGET.md).
 ## 7. Stability Zones
 
 - **✅ Stable** — the envelope contract (`src/core/envelope.ts`, versioned by the path
-  `/ws/v1/…`) and the routing rules that encode ownership (one host ↔ one machine, one room ↔ one
-  window). The extension copies the envelope verbatim, and a self-hosted relay lags behind the
-  Marketplace extension, so both may only change backward-compatibly and together.
+  `/ws/v1/…` and, within it, by the revision the relay sends in `welcome`) and the routing rules
+  that encode ownership (one host ↔ one machine, one room ↔ one window, a newer connection of the
+  window taking its room over). The extension copies the envelope verbatim, and a self-hosted relay
+  lags behind the Marketplace extension, so both may only change backward-compatibly and together.
 - **🔄 Semi-stable** — the router's public surface (`register`, `unregister`, `handleMessage`, the
   admission questions, the state snapshot) and the Node target's HTTP surface. Both targets depend
   on them; they may still grow, but a change ripples.
@@ -257,7 +265,7 @@ that touches the wire.
    else; both adapters must behave identically, because one behaviour suite holds them to it.
 2. **The relay stores nothing and refuses what it must.** No transcript, no message log, no state
    that outlives a restart. An unpaired device, a wrong token, an oversized frame and a frame for
-   a room another window owns are all refused — not degraded, not tolerated.
+   a room or pairing channel another window owns are all refused — not degraded, not tolerated.
 
 **The stable contract lives in:** `src/core/envelope.ts` (the ops and the limits) and the
 ownership rules in `src/core/router.ts`. Both are duplicated in, or bound to, the extension

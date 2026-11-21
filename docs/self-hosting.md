@@ -33,12 +33,17 @@ Your relay is at `wss://<your-worker>.workers.dev`. The phone's page is at
 `https://<your-worker>.workers.dev/pair`.
 Two things to know about the free plan:
 
-- **Durable Object requests.** 100 000 per day. Every WebSocket *message*
-  counts as one request, and the host sends frames only while a phone is
-  connected — at most about 20 per second while output streams. That is
-  roughly 3 600 requests per hour of continuous output, so the daily
-  allowance lasts about 27 hours of streaming. In practice a session is
-  nothing like that.
+- **Durable Object requests.** 100 000 per day. Every twenty *incoming*
+  WebSocket messages count as one request; outgoing messages and protocol
+  pings are free. The host sends frames only while a phone is connected — at
+  most about 20 per second per phone while output streams. That is roughly
+  3 600 requests per hour of continuous output, so the daily allowance lasts
+  about 27 hours of streaming. In practice a session is nothing like that.
+  One thing counts against it that you do not control: anyone who knows the
+  relay's address can send upgrade requests for made-up machine ids. Each is
+  refused, but each wakes a Durable Object and is counted — and the relay's
+  own per-address limit lives inside each machine's object, so it does not
+  cover ids that belong to no machine.
 - **Durable Object duration.** 13 000 GB-s per day. This is why the relay
   uses the **WebSocket Hibernation API**: an idle connection costs nothing,
   while an object that stays resident all day would use most of the

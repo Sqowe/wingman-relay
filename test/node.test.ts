@@ -13,6 +13,7 @@ import * as net from 'node:net';
 import { randomBytes } from 'node:crypto';
 import { RelayServer } from '../src/node/server.js';
 import {
+  RELAY_CLOSE_MACHINE_OFFLINE,
   RELAY_MAX_CT_CHARS,
   RELAY_MAX_FRAME_BYTES,
   RELAY_MAX_MESSAGE_BYTES,
@@ -182,9 +183,13 @@ describe('the rate limit', () => {
     const { started } = await start({ rateLimit: 1 });
     const url = `ws://127.0.0.1:${started.port}/ws/v1/device?machine=m&device=d`;
 
-    // The device path is refused for a different reason (the device is not
-    // on the allow-list), but it still counts against the limit.
-    await expect(connect(url)).rejects.toThrow();
+    // The first attempt is within the limit: the machine has no window, so
+    // the phone is accepted and closed at once with "machine offline". It
+    // still counts against the limit, and the second attempt is refused
+    // before the upgrade.
+    const first = await connect(url);
+    const code = await new Promise<number>((resolve) => first.once('close', resolve));
+    expect(code).toBe(RELAY_CLOSE_MACHINE_OFFLINE);
     await expect(connect(url)).rejects.toThrow();
   });
 

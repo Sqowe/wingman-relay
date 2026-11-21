@@ -38,8 +38,14 @@ Adapter rules live in [AI_NODE_TARGET.md](AI_NODE_TARGET.md) and
 - Parse strictly. An unknown op or a malformed field is dropped, never half-understood: a partially
   understood frame would put ciphertext on the wire that the other end cannot open.
 - A new op touches four places: the envelope union, `parseRelayEnvelope`, and the op lists
-  (`RELAY_HOST_OPS`, `RELAY_DEVICE_OPS`, `RELAY_TO_HOST_OPS`, `RELAY_TO_DEVICE_OPS`). The lists are
-  pinned by a test, so an op that is added to the parser but not to the list fails the suite.
+  (`RELAY_HOST_OPS`, `RELAY_DEVICE_OPS`, `RELAY_PAIR_OPS`, `RELAY_TO_HOST_OPS`,
+  `RELAY_TO_DEVICE_OPS`, `RELAY_TO_PAIR_OPS`). The lists are pinned by a test, so an op that is
+  added to the parser but not to the list fails the suite.
+- An addition the extension may need to know about raises `RELAY_REVISION` (sent in `welcome`), and
+  gets a row in the revision table of `docs/protocol.md`. The path version changes only for a
+  breaking change.
+- The phone's close codes (`RELAY_CLOSE_*`) are part of the contract: a phone acts on them (retry,
+  pair again, ask for a new code), so their meaning never changes.
 - Every id goes through `isId` (non-empty, ≤ `RELAY_MAX_ID_CHARS`), every ciphertext through
   `isCiphertext`. The ciphertext cap is on the **decoded** size — base64 is a third larger than what
   it encodes, so the encoded length is not the limit.
@@ -53,8 +59,31 @@ Adapter rules live in [AI_NODE_TARGET.md](AI_NODE_TARGET.md) and
   (`close`, `devices`, `pairOpen`, `pairClose`, `frame`) applies to that machine alone, and an
   `open` for another machine is dropped. Room and pairing ids are only unique *within* a machine —
   without the binding, one host's `close` would close every machine's room with that id.
-- **Every room and pairing channel has an owner** — the window that opened it. A second window
-  cannot take over an open room or an announced channel, and only the owner may close it.
+- **Every room and pairing channel has an owner** — the window that opened it. Only the owner may
+  send on it or close it: a host `frame` for another window's room and a host `pairFrame` on
+  another window's channel are dropped.
+- **A newer connection takes its room back.** A room id is kept across a window's reconnects, so a
+  newer host connection of the same machine that opens a room an older one holds is the window
+  coming back (the relay often still holds the old connection after a network change). The room
+  is handed over in `_handOverRoom()`: the devices leave it and see it go offline and come back,
+  and the older connection is closed once it holds no room. Never refuse such an `open` — the
+  window would believe it is online while its room is held, and then lost, by a dead connection.
+  A pairing channel is **not** handed over: a second window cannot take or close it.
+- **A phone is told why it is refused.** `deviceAdmission` / `pairAdmission` say why, and
+  `deviceRefusal` / `pairRefusal` turn that into the close code and reason both adapters use.
+  "No connected window has announced its devices" is `offline`, never `not-paired`. Readiness
+  belongs to live connections (`announcers`, by host id, checked against the hosts that are
+  connected now): a host that goes away — or is replaced by its window's newer connection — takes
+  its announcement with it, so a reconnecting window never inherits a list it has not sent on
+  its new connection. A pairing channel is open, likewise, only while its owner (`pairOwners`) is
+  among the connected hosts. Anything restored from storage is checked against the live hosts,
+  never trusted as written — storage is only as current as its last write. The same codes close a
+  connected phone when the same thing becomes true of it (dropped from the list → `4403`; the last
+  window gone → `4503`; its pairing window gone → `4404`).
+- **A new host is greeted.** `register()` sends `welcome` with `RELAY_REVISION` first thing — but
+  not to a host restored after a hibernation, which is not a new connection.
+- **A device's connection carries room traffic only.** A `pairFrame` on it is dropped; pairing has
+  its own connection, admitted for one channel.
 - **A peer is revoked, never merely overwritten.** When a connection claims a name that is already
   taken, the older one is closed and unregistered. `_revoke()` is the single place where a peer
   stops being authorised: every removal path (replacement, close, allow-list removal, teardown)

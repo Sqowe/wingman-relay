@@ -17,6 +17,8 @@ import {
   RELAY_HOST_OPS,
   RELAY_MAX_CT_CHARS,
   RELAY_MAX_MESSAGE_BYTES,
+  RELAY_PAIR_OPS,
+  RELAY_REVISION,
   RELAY_TO_DEVICE_OPS,
   RELAY_TO_HOST_OPS,
   RELAY_TO_PAIR_OPS,
@@ -47,12 +49,16 @@ describe('envelope', () => {
       'pairFrame',
       'pairOpen',
     ]);
-    expect([...RELAY_DEVICE_OPS].sort()).toEqual(['frame', 'pairFrame']);
+    // A device's connection carries room traffic only; pairing has its own
+    // connection and its own list.
+    expect([...RELAY_DEVICE_OPS].sort()).toEqual(['frame']);
+    expect([...RELAY_PAIR_OPS].sort()).toEqual(['pairFrame']);
     expect([...RELAY_TO_HOST_OPS].sort()).toEqual([
       'deviceJoined',
       'deviceLeft',
       'frame',
       'pairFrame',
+      'welcome',
     ]);
     expect([...RELAY_TO_DEVICE_OPS].sort()).toEqual(['frame', 'rooms']);
     // The pairing session — the phone, while it pairs — gets the host's
@@ -139,6 +145,16 @@ describe('envelope', () => {
     const parsed = parseRelayEnvelope({ op: 'steal' });
     expect(parsed.ok).toBe(false);
     if (!parsed.ok) expect(parsed.reason).toContain('unknown op');
+  });
+
+  it('parses the welcome, and rejects one without a usable revision', () => {
+    expect(parseRelayEnvelope({ op: 'welcome', rev: RELAY_REVISION })).toEqual({
+      ok: true,
+      envelope: { op: 'welcome', rev: RELAY_REVISION },
+    });
+    for (const rev of [0, -1, 1.5, '1', null, undefined, 65_536]) {
+      expect(parseRelayEnvelope({ op: 'welcome', rev }).ok).toBe(false);
+    }
   });
 
   it('rejects a frame without a room', () => {

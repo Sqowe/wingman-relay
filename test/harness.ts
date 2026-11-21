@@ -28,6 +28,26 @@ export interface TestPeer {
   close(): void;
   /** True when the peer has been closed. */
   isClosed(): boolean;
+  /** The close code the relay sent, once it closed the connection. */
+  closeCode(): number | undefined;
+  /**
+   * Wait for the connection to close, and say with which code.
+   *
+   * A phone that may not connect is accepted and closed at once with a code,
+   * so "the connection opened" is not "the relay admitted it". Resolves to
+   * `undefined` when the connection is still open after the timeout.
+   */
+  waitClose(timeoutMs?: number): Promise<number | undefined>;
+}
+
+/** Poll until a peer is closed, and return its close code. */
+async function pollClose(peer: TestPeer, timeoutMs: number): Promise<number | undefined> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (peer.isClosed()) return peer.closeCode();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  return peer.isClosed() ? peer.closeCode() : undefined;
 }
 
 /** A running relay, whichever target it is. */
@@ -54,6 +74,7 @@ class SocketPeer implements TestPeer {
   private readonly _queue: RelayEnvelope[] = [];
   private readonly _waiters: Array<(envelope: RelayEnvelope) => void> = [];
   private _closed = false;
+  private _closeCode: number | undefined;
 
   constructor(private readonly _socket: WebSocket) {
     this._socket.on('message', (data: Buffer) => {
@@ -61,9 +82,18 @@ class SocketPeer implements TestPeer {
       if (!parsed.ok) return;
       this._push(parsed.envelope);
     });
-    this._socket.on('close', () => {
+    this._socket.on('close', (code: number) => {
       this._closed = true;
+      this._closeCode = code;
     });
+  }
+
+  public closeCode(): number | undefined {
+    return this._closeCode;
+  }
+
+  public waitClose(timeoutMs = 2000): Promise<number | undefined> {
+    return pollClose(this, timeoutMs);
   }
 
   private _push(envelope: RelayEnvelope): void {
@@ -107,6 +137,8 @@ class SocketPeer implements TestPeer {
 /** A socket, in memory, for the Cloudflare target. */
 class FakeSocket implements SessionSocket {
   public closed = false;
+  /** The close code the relay closed this socket with. */
+  public closeCode: number | undefined;
   private _attachment: unknown;
 
   constructor(private readonly _onSend: (envelope: RelayEnvelope) => void) {}
@@ -117,8 +149,9 @@ class FakeSocket implements SessionSocket {
     this._onSend(parsed.envelope);
   }
 
-  public close(): void {
+  public close(code?: number): void {
     this.closed = true;
+    this.closeCode = code;
   }
 
   public serializeAttachment(state: unknown): void {
@@ -185,7 +218,24 @@ class FakePeer implements TestPeer {
     // Either the peer closed itself, or the relay closed the socket.
     return this._closed || this.socket.closed;
   }
+
+  public closeCode(): number | undefined {
+    return this.socket.closeCode;
+  }
+
+  public waitClose(timeoutMs = 2000): Promise<number | undefined> {
+    return pollClose(this, timeoutMs);
+  }
 }
+
+/**
+ * The status the fake Durable Object context answers a refusal with.
+ *
+ * The real Worker answers 101 and closes the socket at once; `Response`
+ * does not allow 101, and a non-OK status here makes a test that expected
+ * admission fail loudly instead of passing on a refused socket.
+ */
+export const FAKE_REFUSAL_STATUS = 499;
 
 /** The Node target. */
 export async function createNodeHarness(): Promise<RelayHarness> {
@@ -264,6 +314,15 @@ class FakeRoomContext implements RoomContext {
     return { response: new Response(null), socket };
   }
 
+  public refuseWebSocket(code: number, reason: string): Response {
+    // The socket the peer would have been handed is closed with the code —
+    // what the phone sees — and never joins the object's sockets.
+    const socket = this._pending ?? new FakeSocket(() => {});
+    this._pending = undefined;
+    socket.close(code);
+    return new Response(null, { status: FAKE_REFUSAL_STATUS, statusText: reason });
+  }
+
   public getWebSockets(): SessionSocket[] {
     return this.sockets;
   }
@@ -321,6 +380,10 @@ export async function createCloudflareHarness(): Promise<RelayHarness> {
     });
     world.context.expect(peer.socket);
     const response = await world.core.fetch(request);
+    // A phone refused with a close code is a connection that opened and was
+    // closed at once — the same as on the Node target — so the peer is
+    // handed back, already closed.
+    if (response.status === FAKE_REFUSAL_STATUS) return peer;
     if (!response.ok) {
       throw new Error(`refused: ${response.status}`);
     }

@@ -7,7 +7,14 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { RELAY_MAX_PAIRS, RELAY_MAX_ROOMS } from '../src/core/envelope.js';
+import {
+  RELAY_CLOSE_MACHINE_OFFLINE,
+  RELAY_CLOSE_NOT_PAIRED,
+  RELAY_CLOSE_UNKNOWN_PAIRING,
+  RELAY_MAX_PAIRS,
+  RELAY_MAX_ROOMS,
+  RELAY_REVISION,
+} from '../src/core/envelope.js';
 import { RelayRouter, type RelayPeer } from '../src/core/router.js';
 import { encodeRelayEnvelope, type RelayEnvelope } from '../src/core/envelope.js';
 
@@ -15,13 +22,16 @@ import { encodeRelayEnvelope, type RelayEnvelope } from '../src/core/envelope.js
 class TestPeer implements RelayPeer {
   public readonly sent: RelayEnvelope[] = [];
   public closed = false;
+  /** The code the router closed this peer with. */
+  public closeCode: number | undefined;
 
   public send(envelope: RelayEnvelope): void {
     this.sent.push(envelope);
   }
 
-  public close(): void {
+  public close(code?: number): void {
     this.closed = true;
+    this.closeCode = code;
   }
 }
 
@@ -402,21 +412,87 @@ describe('two windows of one machine', () => {
     expect(toA).toEqual({ op: 'frame', room: 'room-a', device: 'd1', ct: 'BBBB' });
   });
 
-  it('does not let a second window take a room that is already open', () => {
+  it('hands a room to a newer connection that opens it, and closes the old one', () => {
+    // A room id is kept across a window's reconnects, so a newer connection
+    // opening a room is that window coming back.
+    const router = new RelayRouter();
+    const oldHost = new TestPeer();
+    const newHost = new TestPeer();
+    router.register(oldHost, { role: 'host', machine: '', device: '', pairId: '' });
+    send(router, oldHost, { op: 'open', machine: 'machine-1', room: 'room-a' });
+    send(router, oldHost, { op: 'devices', machine: 'machine-1', devices: ['d1'] });
+    const device = new TestPeer();
+    router.register(device, { role: 'device', machine: 'machine-1', device: 'd1', pairId: '' });
+    send(router, device, { op: 'frame', room: 'room-a', ct: 'AAAA' });
+    device.sent.length = 0;
+
+    router.register(newHost, { role: 'host', machine: 'machine-1', device: '', pairId: '' });
+    send(router, newHost, { op: 'open', machine: 'machine-1', room: 'room-a' });
+
+    expect(router.rooms('machine-1')).toEqual(['room-a']);
+    expect(oldHost.closed).toBe(true);
+    expect(oldHost.closeCode).toBe(1000);
+    // The device saw the room go away and come back.
+    const reports = device.sent.filter((envelope) => envelope.op === 'rooms');
+    expect(reports[0]).toEqual({ op: 'rooms', rooms: [] });
+    expect(reports.at(-1)).toEqual({ op: 'rooms', rooms: ['room-a'] });
+    // The device left the room, so its next frame is a join again — to the
+    // new connection.
+    send(router, device, { op: 'frame', room: 'room-a', ct: 'BBBB' });
+    expect(newHost.sent.filter((envelope) => envelope.op !== 'welcome')).toEqual([
+      { op: 'deviceJoined', room: 'room-a', device: 'd1' },
+      { op: 'frame', room: 'room-a', device: 'd1', ct: 'BBBB' },
+    ]);
+    // The old connection cannot take it back: it is no longer registered.
+    send(router, oldHost, { op: 'open', machine: 'machine-1', room: 'room-a' });
+    send(router, device, { op: 'frame', room: 'room-a', ct: 'CCCC' });
+    expect(oldHost.sent.find((envelope) => envelope.op === 'frame' && envelope.ct === 'CCCC'))
+      .toBeUndefined();
+  });
+
+  it('keeps an older connection that still holds another room', () => {
     const router = new RelayRouter();
     const hostA = new TestPeer();
     const hostB = new TestPeer();
     router.register(hostA, { role: 'host', machine: '', device: '', pairId: '' });
     router.register(hostB, { role: 'host', machine: '', device: '', pairId: '' });
     send(router, hostA, { op: 'open', machine: 'machine-1', room: 'room-a' });
-
-    // The second window cannot open the same room.
+    send(router, hostA, { op: 'open', machine: 'machine-1', room: 'room-x' });
     send(router, hostB, { op: 'open', machine: 'machine-1', room: 'room-a' });
-    expect(router.rooms('machine-1')).toEqual(['room-a']);
 
-    // The first window still owns it, and can close it.
+    expect(hostA.closed).toBe(false);
+    expect(router.rooms('machine-1').sort()).toEqual(['room-a', 'room-x']);
+    // Room A is B's now; room X is still A's.
     send(router, hostA, { op: 'close', room: 'room-a' });
-    expect(router.rooms('machine-1')).toEqual([]);
+    expect(router.rooms('machine-1').sort()).toEqual(['room-a', 'room-x']);
+    send(router, hostA, { op: 'close', room: 'room-x' });
+    expect(router.rooms('machine-1')).toEqual(['room-a']);
+  });
+
+  it('drops a frame a window sends into a room it does not own', () => {
+    const router = new RelayRouter();
+    const hostA = new TestPeer();
+    const hostB = new TestPeer();
+    router.register(hostA, { role: 'host', machine: '', device: '', pairId: '' });
+    router.register(hostB, { role: 'host', machine: '', device: '', pairId: '' });
+    send(router, hostA, { op: 'open', machine: 'machine-1', room: 'room-a' });
+    send(router, hostB, { op: 'open', machine: 'machine-1', room: 'room-b' });
+    send(router, hostA, { op: 'devices', machine: 'machine-1', devices: ['d1'] });
+    const device = new TestPeer();
+    router.register(device, { role: 'device', machine: 'machine-1', device: 'd1', pairId: '' });
+
+    send(router, hostB, { op: 'frame', room: 'room-a', device: 'd1', ct: 'AAAA' });
+    expect(device.sent.find((envelope) => envelope.op === 'frame')).toBeUndefined();
+    expect(router.stats.framesDropped).toBe(1);
+
+    // Into its own room, it is forwarded.
+    send(router, hostB, { op: 'frame', room: 'room-b', device: 'd1', ct: 'BBBB' });
+    expect(device.sent.find((envelope) => envelope.op === 'frame')).toEqual({
+      op: 'frame',
+      room: 'room-b',
+      device: 'd1',
+      ct: 'BBBB',
+    });
   });
 
   it('sends a pairing frame to the window that opened the channel', () => {
@@ -459,6 +535,40 @@ describe('two windows of one machine', () => {
     expect(router.mayConnectPair('machine-1', 'pair-1')).toBe(false);
   });
 
+  it('drops a pairing frame a window sends on a channel it does not own', () => {
+    const router = new RelayRouter();
+    const hostA = new TestPeer();
+    const hostB = new TestPeer();
+    router.register(hostA, { role: 'host', machine: '', device: '', pairId: '' });
+    router.register(hostB, { role: 'host', machine: '', device: '', pairId: '' });
+    send(router, hostA, { op: 'open', machine: 'machine-1', room: 'room-a' });
+    send(router, hostB, { op: 'open', machine: 'machine-1', room: 'room-b' });
+    send(router, hostA, { op: 'pairOpen', machine: 'machine-1', pairId: 'pair-1' });
+    const pair = new TestPeer();
+    router.register(pair, { role: 'pair', machine: 'machine-1', device: '', pairId: 'pair-1' });
+
+    send(router, hostB, { op: 'pairFrame', pairId: 'pair-1', ct: 'AAAA' });
+    expect(pair.sent).toEqual([]);
+
+    send(router, hostA, { op: 'pairFrame', pairId: 'pair-1', ct: 'BBBB' });
+    expect(pair.sent).toEqual([{ op: 'pairFrame', pairId: 'pair-1', ct: 'BBBB' }]);
+  });
+
+  it('drops a pairing frame sent over a device connection', () => {
+    const router = new RelayRouter();
+    const host = new TestPeer();
+    router.register(host, { role: 'host', machine: '', device: '', pairId: '' });
+    send(router, host, { op: 'open', machine: 'machine-1', room: 'room-1' });
+    send(router, host, { op: 'devices', machine: 'machine-1', devices: ['d1'] });
+    send(router, host, { op: 'pairOpen', machine: 'machine-1', pairId: 'pair-1' });
+    const device = new TestPeer();
+    router.register(device, { role: 'device', machine: 'machine-1', device: 'd1', pairId: '' });
+
+    send(router, device, { op: 'pairFrame', pairId: 'pair-1', ct: 'AAAA' });
+    expect(host.sent.find((envelope) => envelope.op === 'pairFrame')).toBeUndefined();
+    expect(router.stats.framesMalformed).toBe(1);
+  });
+
   it('refuses a pairing frame for another channel', () => {
     const router = new RelayRouter();
     const host = new TestPeer();
@@ -490,6 +600,7 @@ describe('a device that is unpaired', () => {
     // The host drops it from the list.
     send(router, host, { op: 'devices', machine: 'machine-1', devices: ['d2'] });
     expect(device.closed).toBe(true);
+    expect(device.closeCode).toBe(RELAY_CLOSE_NOT_PAIRED);
     expect(router.connectedDevices('machine-1')).not.toContain('d1');
 
     // And it cannot send anything any more.
@@ -505,5 +616,209 @@ describe('a device that is unpaired', () => {
     send(router, host, { op: 'open', machine: 'machine-1', room: 'room-1' });
     send(router, host, { op: 'devices', machine: 'machine-1', devices: [] });
     expect(router.mayConnectDevice('machine-1', 'd1')).toBe(false);
+    expect(router.deviceAdmission('machine-1', 'd1')).toBe('not-paired');
+  });
+});
+
+describe('why a phone is refused', () => {
+  it('says offline with no window, and until the window announces its devices', () => {
+    const router = new RelayRouter();
+    expect(router.deviceAdmission('machine-1', 'd1')).toBe('offline');
+
+    const host = new TestPeer();
+    router.register(host, { role: 'host', machine: '', device: '', pairId: '' });
+    send(router, host, { op: 'open', machine: 'machine-1', room: 'room-1' });
+    // The window is online but has not said who may connect.
+    expect(router.deviceAdmission('machine-1', 'd1')).toBe('offline');
+
+    send(router, host, { op: 'devices', machine: 'machine-1', devices: ['d1'] });
+    expect(router.deviceAdmission('machine-1', 'd1')).toBe('ok');
+    expect(router.deviceAdmission('machine-1', 'd2')).toBe('not-paired');
+  });
+
+  it('is not ready once the window that announced leaves, though another window stays', () => {
+    const router = new RelayRouter();
+    const hostA = new TestPeer();
+    const hostB = new TestPeer();
+    router.register(hostA, { role: 'host', machine: '', device: '', pairId: '' });
+    router.register(hostB, { role: 'host', machine: 'machine-1', device: '', pairId: '' });
+    send(router, hostA, { op: 'open', machine: 'machine-1', room: 'room-a' });
+    send(router, hostA, { op: 'devices', machine: 'machine-1', devices: ['d1'] });
+    send(router, hostB, { op: 'open', machine: 'machine-1', room: 'room-b' });
+    expect(router.deviceAdmission('machine-1', 'd1')).toBe('ok');
+
+    // A leaves. B is online but has said nothing about the devices.
+    router.unregister(hostA);
+    expect(router.deviceAdmission('machine-1', 'd1')).toBe('offline');
+    expect(router.deviceAdmission('machine-1', 'stranger')).toBe('offline');
+
+    send(router, hostB, { op: 'devices', machine: 'machine-1', devices: ['d1'] });
+    expect(router.deviceAdmission('machine-1', 'd1')).toBe('ok');
+    expect(router.deviceAdmission('machine-1', 'stranger')).toBe('not-paired');
+  });
+
+  it('does not let a reconnected window inherit the readiness of the connection it replaced', () => {
+    const router = new RelayRouter();
+    const oldHost = new TestPeer();
+    router.register(oldHost, { role: 'host', machine: '', device: '', pairId: '' });
+    send(router, oldHost, { op: 'open', machine: 'machine-1', room: 'room-a' });
+    send(router, oldHost, { op: 'devices', machine: 'machine-1', devices: ['d1', 'd2'] });
+
+    // The window comes back and takes its room over; the old connection is
+    // closed. Its list may be out of date — say d2 was unpaired while the
+    // window was cut off — so nothing is admitted on it.
+    const newHost = new TestPeer();
+    router.register(newHost, { role: 'host', machine: 'machine-1', device: '', pairId: '' });
+    send(router, newHost, { op: 'open', machine: 'machine-1', room: 'room-a' });
+    expect(oldHost.closed).toBe(true);
+    expect(router.deviceAdmission('machine-1', 'd1')).toBe('offline');
+    expect(router.deviceAdmission('machine-1', 'd2')).toBe('offline');
+
+    send(router, newHost, { op: 'devices', machine: 'machine-1', devices: ['d1'] });
+    expect(router.deviceAdmission('machine-1', 'd1')).toBe('ok');
+    expect(router.deviceAdmission('machine-1', 'd2')).toBe('not-paired');
+  });
+
+  it('stays ready while another window that announced is still connected', () => {
+    const router = new RelayRouter();
+    const hostA = new TestPeer();
+    const hostB = new TestPeer();
+    router.register(hostA, { role: 'host', machine: '', device: '', pairId: '' });
+    router.register(hostB, { role: 'host', machine: '', device: '', pairId: '' });
+    send(router, hostA, { op: 'open', machine: 'machine-1', room: 'room-a' });
+    send(router, hostB, { op: 'open', machine: 'machine-1', room: 'room-b' });
+    send(router, hostA, { op: 'devices', machine: 'machine-1', devices: ['d1'] });
+    send(router, hostB, { op: 'devices', machine: 'machine-1', devices: ['d1'] });
+
+    router.unregister(hostA);
+    expect(router.deviceAdmission('machine-1', 'd1')).toBe('ok');
+  });
+
+  it('ignores a stored announcer that is no longer connected', () => {
+    // After a hibernation the stored announcers are only as current as the
+    // last write; a host id with no live connection must not make the
+    // machine look ready.
+    const router = new RelayRouter();
+    router.restoreMachineState('machine-1', {
+      allowedDevices: ['d1'],
+      announcers: ['host-gone'],
+      announcedPairs: [],
+      pairOwners: {},
+    });
+    const host = new TestPeer();
+    router.register(host, {
+      role: 'host',
+      machine: 'machine-1',
+      device: '',
+      pairId: '',
+      hostId: 'host-here',
+      restored: { ownRooms: ['room-1'] },
+    });
+    expect(router.deviceAdmission('machine-1', 'd1')).toBe('offline');
+  });
+
+  it('ignores a stored pairing channel whose window is no longer connected', () => {
+    // The same staleness as the announcers: a channel restored from storage
+    // whose window did not come back has nobody to pair with.
+    const router = new RelayRouter();
+    router.restoreMachineState('machine-1', {
+      allowedDevices: [],
+      announcers: [],
+      announcedPairs: ['pair-1'],
+      pairOwners: { 'pair-1': 'host-gone' },
+    });
+    const host = new TestPeer();
+    router.register(host, {
+      role: 'host',
+      machine: 'machine-1',
+      device: '',
+      pairId: '',
+      hostId: 'host-here',
+      restored: { ownRooms: ['room-1'] },
+    });
+    expect(router.pairAdmission('machine-1', 'pair-1')).toBe('unknown');
+  });
+
+  it('says whether a pairing channel is unknown or the machine offline', () => {
+    const router = new RelayRouter();
+    expect(router.pairAdmission('machine-1', 'pair-1')).toBe('offline');
+    const host = new TestPeer();
+    router.register(host, { role: 'host', machine: '', device: '', pairId: '' });
+    send(router, host, { op: 'open', machine: 'machine-1', room: 'room-1' });
+    expect(router.pairAdmission('machine-1', 'pair-1')).toBe('unknown');
+    send(router, host, { op: 'pairOpen', machine: 'machine-1', pairId: 'pair-1' });
+    expect(router.pairAdmission('machine-1', 'pair-1')).toBe('ok');
+  });
+
+  it('closes the phones with the matching code when the last window leaves', () => {
+    const router = new RelayRouter();
+    const host = new TestPeer();
+    router.register(host, { role: 'host', machine: '', device: '', pairId: '' });
+    send(router, host, { op: 'open', machine: 'machine-1', room: 'room-1' });
+    send(router, host, { op: 'devices', machine: 'machine-1', devices: ['d1'] });
+    send(router, host, { op: 'pairOpen', machine: 'machine-1', pairId: 'pair-1' });
+    const device = new TestPeer();
+    router.register(device, { role: 'device', machine: 'machine-1', device: 'd1', pairId: '' });
+    const pair = new TestPeer();
+    router.register(pair, { role: 'pair', machine: 'machine-1', device: '', pairId: 'pair-1' });
+
+    router.unregister(host);
+    expect(device.closeCode).toBe(RELAY_CLOSE_MACHINE_OFFLINE);
+    // The pairing channel went with the window that showed its code.
+    expect(pair.closeCode).toBe(RELAY_CLOSE_UNKNOWN_PAIRING);
+  });
+
+  it('closes a pairing session as unknown when its window leaves and others stay', () => {
+    const router = new RelayRouter();
+    const hostA = new TestPeer();
+    const hostB = new TestPeer();
+    router.register(hostA, { role: 'host', machine: '', device: '', pairId: '' });
+    router.register(hostB, { role: 'host', machine: '', device: '', pairId: '' });
+    send(router, hostA, { op: 'open', machine: 'machine-1', room: 'room-a' });
+    send(router, hostB, { op: 'open', machine: 'machine-1', room: 'room-b' });
+    send(router, hostA, { op: 'pairOpen', machine: 'machine-1', pairId: 'pair-1' });
+    const pair = new TestPeer();
+    router.register(pair, { role: 'pair', machine: 'machine-1', device: '', pairId: 'pair-1' });
+
+    router.unregister(hostA);
+    expect(pair.closeCode).toBe(RELAY_CLOSE_UNKNOWN_PAIRING);
+  });
+});
+
+describe('the greeting', () => {
+  it('greets a new host with the revision, before anything else', () => {
+    const router = new RelayRouter();
+    const host = new TestPeer();
+    router.register(host, { role: 'host', machine: 'machine-1', device: '', pairId: '' });
+    expect(host.sent).toEqual([{ op: 'welcome', rev: RELAY_REVISION }]);
+  });
+
+  it('does not greet a host restored after a hibernation', () => {
+    const router = new RelayRouter();
+    const host = new TestPeer();
+    router.register(host, {
+      role: 'host',
+      machine: 'machine-1',
+      device: '',
+      pairId: '',
+      hostId: 'host-x',
+      restored: { ownRooms: ['room-1'] },
+    });
+    expect(host.sent).toEqual([]);
+  });
+
+  it('greets nobody but hosts', () => {
+    const router = new RelayRouter();
+    const host = new TestPeer();
+    router.register(host, { role: 'host', machine: '', device: '', pairId: '' });
+    send(router, host, { op: 'open', machine: 'machine-1', room: 'room-1' });
+    send(router, host, { op: 'devices', machine: 'machine-1', devices: ['d1'] });
+    send(router, host, { op: 'pairOpen', machine: 'machine-1', pairId: 'pair-1' });
+    const device = new TestPeer();
+    router.register(device, { role: 'device', machine: 'machine-1', device: 'd1', pairId: '' });
+    const pair = new TestPeer();
+    router.register(pair, { role: 'pair', machine: 'machine-1', device: '', pairId: 'pair-1' });
+    expect(device.sent.find((envelope) => envelope.op === 'welcome')).toBeUndefined();
+    expect(pair.sent).toEqual([]);
   });
 });

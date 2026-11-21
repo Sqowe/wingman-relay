@@ -65,10 +65,59 @@ When a connection claims a name that is already taken — a device id or a
 pairing id — the older connection is **revoked**: it is closed and
 unregistered, so a superseded peer cannot keep sending frames.
 
+The same holds for a **room**. A room id is created once per VS Code window
+and kept across that window's reconnects, so a newer host connection of the
+same machine that opens a room an older connection holds is the window
+coming back — after a network change the relay often still holds the old
+connection, because the keep-alive has not noticed yet. The newer connection
+takes the room over: the devices see the room go offline and come back (their
+encrypted sessions were with the old connection, and they start new ones),
+and the older connection is closed with `1000 replaced` once it holds no
+room. Room ids must therefore be random per window; two windows that shared
+one would take it from each other.
+
 The host presents the relay token as `Authorization: Bearer <token>`. Devices
-and pairing sessions do not: a device is accepted only when the machine has a
+and pairing sessions do not: a device is admitted only when the machine has a
 host online **and** that host has announced the device id, so a stranger
-cannot open a connection at all.
+never exchanges a single frame with the relay.
+
+### The greeting
+
+As soon as a host is connected, the relay sends it `welcome` with its
+**revision** — the additions to `v1` it has (see Versioning). It is the first
+thing on the connection. A relay that sends no `welcome` predates it, which
+is revision 0.
+
+### How a phone is refused
+
+A browser does not show a page the HTTP status of a refused WebSocket
+upgrade: the page sees an abnormal closure (1006), exactly what a dropped
+network looks like. A phone refused that way could not tell "this phone was
+unpaired" from "the computer is off", and would retry for ever.
+
+So a phone — a device or a pairing session — that may not connect is
+**accepted and closed at once** with a close code, which a browser does
+show. Nothing but the close is ever sent on such a connection, and it is
+never registered with the routing table. The same codes close a phone that
+is already connected when the same thing becomes true of it.
+
+| Code | Reason | When | What the phone does |
+|---|---|---|---|
+| `4503` | `machine offline` | The machine has no window online, or no window connected right now has announced its devices. Also sent to every phone when the machine's last window goes away. | Tries again later. |
+| `4403` | `not paired` | The machine is online and does not allow this device. Also sent to a connected device the moment the host drops it from the allow-list. | Asks the user to pair again. |
+| `4404` | `unknown pairing channel` | The machine is online and has no such pairing channel — the code expired, was used, or the window that showed it went away. | Asks for a new pairing code. |
+
+"Not announced yet" counts as offline on purpose: a window that has just
+come back opens its room before it sends its device list, and a phone that
+connects in between must not be told it was unpaired. The readiness belongs
+to live connections, not to the machine: a list announced by a connection
+that has since gone away — including the one a reconnecting window took its
+room from — does not admit anyone until a connected window announces again.
+
+The host, a malformed request (a missing `machine`, `device` or `pair`) and
+a request over the rate limit are refused at the HTTP level, before the
+upgrade: the host is not a browser and its WebSocket client reads the
+status, and a request over the limit must not cost an accepted connection.
 
 The token is chosen by whoever deploys the relay. It lives in the extension's
 `SecretStorage` and is entered once, with **Wingman: Set Remote Relay
@@ -108,6 +157,7 @@ exactly what it does.
 
 | Op | Fields | Meaning |
 |---|---|---|
+| `welcome` | `rev` | The relay's revision; the first thing on a new host connection. |
 | `frame` | `room`, `device`, `ct` | A ciphertext from a device. |
 | `deviceJoined` | `room`, `device` | A device attached to a room. |
 | `deviceLeft` | `room`, `device` | A device detached from a room. |
@@ -133,11 +183,17 @@ A pairing session is the phone, while it pairs.
 | Op | Fields | Meaning |
 |---|---|---|
 | `frame` | `room`, `ct` | A ciphertext for the host. |
-| `pairFrame` | `pairId`, `ct` | A ciphertext on a pairing channel. |
 
 A device's frame does **not** name the device — the relay knows which
 connection it is, and tags the frame with that id when it forwards to the
-host.
+host. A device's connection carries room traffic only: a `pairFrame` on it is
+dropped.
+
+### Pairing session → relay
+
+| Op | Fields | Meaning |
+|---|---|---|
+| `pairFrame` | `pairId`, `ct` | A ciphertext for the window that opened the channel. Its `pairId` must be the one the session was admitted for. |
 
 ## What a relay keeps, and for how long
 
@@ -147,10 +203,13 @@ no device list, no logs of message contents.
 The Cloudflare target has to survive being hibernated, so the table is split
 in two:
 
-- the machine's **shared** state — its rooms, the devices it allows, the
-  pairing channels it has announced — lives in the Durable Object's storage;
+- the machine's **shared** state — the devices it allows (and which
+  windows, by host id, have announced them), the pairing channels it has
+  announced and which window owns each — lives in the Durable Object's
+  storage;
 - each **socket's** attachment holds only what is about that socket: its
-  role, its ids, and the rooms *that* window had opened.
+  role, its ids, and the rooms *that* window had opened. The machine's rooms
+  are rebuilt from the windows' attachments.
 
 The split is not a preference. A socket's attachment may hold at most
 16 KiB, and the shared state can be larger than that; and putting the shared
@@ -165,7 +224,7 @@ rooms after a hibernation.
 | WebSocket message | ~1.34 MiB | The ciphertext travels as base64, so the message limit has to allow for that — otherwise a valid frame is refused before it is ever parsed. The same bound is checked *before* the message is decoded, on both targets. |
 | Devices per machine | 64 | A phone has a handful of sessions, not hundreds. |
 | Rooms per machine | 64 | One room per VS Code window. |
-| Pairing channels per machine | 64 | A pairing lasts a minute. |
+| Pairing channels per machine | 64 | A pairing code lives for five minutes and is used once. |
 | Id length | 128 characters | Ids are random, not human-written. |
 | Connections per IP | 20 per minute | Stops a stranger from opening rooms in bulk. The limit applies to **every** endpoint, not only the host's. |
 
@@ -199,24 +258,31 @@ application message.
 
 ## HTTP
 
-The relay is not a website, but it answers three things over plain HTTP:
+The relay is not a website, but it answers a few things over plain HTTP:
 
 | Path | What |
 |---|---|
 | `/pair` | The phone's page — the loader. This is the URL the QR code points at. |
 | `/` | The same page. |
-| `/healthz` | `ok`, for a container health check. |
+| `/healthz` | `ok`, for a container health check (Node target). |
+| `/<file>` | Any other file in the relay's `loader/` directory — the loader script, the manifest, the service worker, the icons. |
 
-Everything else is a 404. The files come from the relay's `loader/` directory,
-and a path that would escape it is refused.
+Everything else is a 404. A path that would escape `loader/` is refused, and
+the loader copy command keeps nothing in that directory but the loader's own
+files, its `VERSION` record and the repository's `README.md` — every file
+there is a public URL.
 
 ## Rules a relay must follow
 
 1. **Store nothing.** No transcript, no device list, no logs of message
    contents. The routing table is in memory and gone when the process ends.
-2. **Refuse an unknown device.** A device whose id the host has not
-   announced is refused at the HTTP level, before the WebSocket handshake.
+2. **Refuse an unknown device, and say why.** A device whose id the host
+   has not announced never gets a frame through: it is accepted and closed
+   at once with `4403`, or with `4503` while the machine is offline — see
+   "How a phone is refused". A pairing session for a channel that is not
+   open is closed the same way, with `4404`.
 3. **Refuse a wrong token.** The host's token is checked before the upgrade.
+   A new host connection is greeted with `welcome` before anything else.
 4. **Keep the counter discipline.** The relay does not see counters — it
    cannot read the IV — but it must not reorder frames: forward them in the
    order they arrive.
@@ -232,18 +298,21 @@ and a path that would escape it is refused.
    every machine's room with that id.
 8. **Give every room and pairing channel an owner.** A room belongs to the
    window that opened it, and a pairing channel to the window that announced
-   it; their traffic goes to that window. A second window cannot open a room
-   that is already open.
+   it; their traffic goes to that window, and only that window may send on
+   them — a host frame labelled with another window's room, or a pairing
+   frame on another window's channel, is dropped. A newer connection of the
+   same machine that opens a room takes it over (the window reconnecting);
+   another window cannot take over or close an announced pairing channel.
 9. **Refuse a message that is too big, before parsing it.** The bound is
    the same on both targets: the ciphertext cap plus the base64 it travels
    in plus the envelope around it.
 10. **Revoke a device as soon as it is unpaired.** When a host drops a device
-   from its allow-list, that device's connection is closed at once, and its
-   frames are refused from then on. A device that is not on the list cannot
-   connect in the first place.
+   from its allow-list, that device's connection is closed at once with
+   `4403`, and its frames are refused from then on. A device that is not on
+   the list cannot connect in the first place.
 11. **Bind every frame to the channel it was admitted for.** A pairing
     socket admitted for one channel may not send frames labelled with
-    another.
+    another, and a device's connection may not carry pairing frames at all.
 
 ## Versioning
 
@@ -253,8 +322,18 @@ meaning, and no field is ever repurposed.
 
 This matters because **a self-hosted relay lags behind the Marketplace
 extension** — it is updated whenever its owner gets to it. The extension
-declares the minimum envelope version it needs and says so plainly when a
-relay is older ("update your relay"), rather than failing obscurely.
+declares the minimum it needs and says so plainly when a relay is older
+("update your relay"), rather than failing obscurely.
+
+The path alone cannot say that: a relay that is older but still speaks `v1`
+would silently drop an op it does not know. So within `v1` the relay also has
+a **revision**, which it sends in `welcome` as the first thing on a host
+connection. A relay that sends no `welcome` is revision 0.
+
+| Revision | What it added |
+|---|---|
+| 0 | The `v1` envelope. |
+| 1 | `welcome`; a reconnecting window takes its room over; phones refused with close codes `4403` / `4404` / `4503`; host frames and pairing frames limited to the window's own rooms and channels; no pairing frames over a device connection. |
 
 The phone's UI cannot lag: the extension delivers it through the encrypted
 channel, so the phone always runs the UI of the installed extension. The

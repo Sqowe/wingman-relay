@@ -16,15 +16,16 @@
  * ## Hibernation
  *
  * A Durable Object that is idle is *hibernated*: it is evicted from memory
- * and its state has to come back from the sockets' attachments when it
- * wakes. The WebSocket Hibernation API is what makes that free — an idle
- * connection costs nothing, which matters on the free plan, where a Durable
- * Object accrues "active time" only while it is doing something.
+ * and its state has to come back when it wakes. The WebSocket Hibernation
+ * API is what makes that free — an idle connection costs nothing, which
+ * matters on the free plan, where a Durable Object accrues "active time"
+ * only while it is doing something.
  *
  * So the routing table is not kept in the Durable Object's memory across a
- * hibernation. It lives in each socket's attachment — see `src/cf/session.ts`
- * for how, and why the host's attachment is the authority on the machine's
- * rooms, devices and pairing channels.
+ * hibernation. The machine's shared state (the allowed devices, the pairing
+ * channels and their owners) lives in the Durable Object's storage, and what
+ * is about one socket (its role, its ids, the rooms a window opened) lives in
+ * that socket's attachment — see `src/cf/session.ts`.
  *
  * ## The upgrade
  *
@@ -54,8 +55,9 @@
  *
  * The host knows its machine id before it connects — the extension keeps it
  * in `globalState` — so it sends it as `?machine=<id>` on the host path.
- * The Node target ignores that query (one process holds every machine); here
- * it is what routes the upgrade to the right Durable Object.
+ * Here it is what routes the upgrade to the right Durable Object; the Node
+ * target does not need it for routing (one process holds every machine), but
+ * binds the host to that machine at the upgrade, as this target does.
  *
  * See `docs/self-hosting.md`.
  */
@@ -106,6 +108,19 @@ export class MachineRoom extends DurableObject<Env> {
           // object on every callback, and the peers would not be found.
           socket: server as unknown as SessionSocket,
         };
+      },
+      refuseWebSocket: (code, reason) => {
+        // A phone is refused after the handshake, with a close code, because
+        // a browser does not show a page the status of a refused upgrade.
+        // The server half is accepted on its own — not handed to the object,
+        // since nothing is ever routed on it — and closed at once; the client
+        // half is the response's body.
+        const pair = new WebSocketPair();
+        const client = pair[0];
+        const server = pair[1];
+        server.accept();
+        server.close(code, reason);
+        return new Response(null, { status: 101, webSocket: client });
       },
       getWebSockets: () => this.ctx.getWebSockets() as unknown as SessionSocket[],
       // The machine's shared state goes to the Durable Object's storage —

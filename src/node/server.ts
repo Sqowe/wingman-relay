@@ -41,7 +41,13 @@ import {
   encodeRelayEnvelope,
   type RelayEnvelope,
 } from '../core/envelope.js';
-import { RelayRouter, type RelayPeer } from '../core/router.js';
+import {
+  RelayRouter,
+  deviceRefusal,
+  pairRefusal,
+  type RelayPeer,
+  type Refusal,
+} from '../core/router.js';
 
 /**
  * The default keep-alive interval, in milliseconds.
@@ -341,11 +347,14 @@ export class RelayServer {
   // ─── Connection handling ───────────────────────────────────────────────────
 
   /**
-   * Decide a connection at the HTTP level, before the WebSocket handshake.
+   * Decide a connection before anything is routed on it.
    *
-   * A refused connection is refused as an HTTP error rather than accepted
-   * and then closed: the caller learns at once that it has no business being
-   * here, and no ciphertext is ever exchanged with a stranger.
+   * A host, a malformed request and a request over the rate limit are
+   * refused as an HTTP error, before the WebSocket handshake. A phone — a
+   * device or a pairing session — that may not connect is accepted and
+   * closed at once with a close code instead, because a browser shows a page
+   * the code but not the status. Either way no ciphertext is ever exchanged
+   * with a stranger.
    */
   private _onUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer): void {
     const url = new URL(request.url ?? '/', 'http://localhost');
@@ -391,9 +400,10 @@ export class RelayServer {
         rejectUpgrade(socket, 400, 'machine and device are required');
         return;
       }
-      if (!this._router.mayConnectDevice(machine, device)) {
+      const admission = this._router.deviceAdmission(machine, device);
+      if (admission !== 'ok') {
         this._router.noteRefusal('device');
-        rejectUpgrade(socket, 403, 'unknown device');
+        this._refuseAfterUpgrade(request, socket, head, deviceRefusal(admission));
         return;
       }
       this._accept(request, socket, head, {
@@ -412,8 +422,9 @@ export class RelayServer {
         rejectUpgrade(socket, 400, 'machine and pair are required');
         return;
       }
-      if (!this._router.mayConnectPair(machine, pairId)) {
-        rejectUpgrade(socket, 403, 'unknown pairing channel');
+      const admission = this._router.pairAdmission(machine, pairId);
+      if (admission !== 'ok') {
+        this._refuseAfterUpgrade(request, socket, head, pairRefusal(admission));
         return;
       }
       this._accept(request, socket, head, {
@@ -426,6 +437,32 @@ export class RelayServer {
     }
 
     rejectUpgrade(socket, 404, 'unknown path');
+  }
+
+  /**
+   * Refuse a phone: accept its connection and close it at once with a code.
+   *
+   * A browser does not show a page the status of a refused upgrade — the
+   * page sees only an abnormal closure, the same as a dropped network — but
+   * it does show a close code. The connection is never registered with the
+   * router, and nothing but the close is ever sent on it.
+   */
+  private _refuseAfterUpgrade(
+    request: IncomingMessage,
+    socket: Duplex,
+    head: Buffer,
+    refusal: Refusal,
+  ): void {
+    this._server.handleUpgrade(request, socket, head, (ws) => {
+      const tracked = ws as TrackedSocket;
+      tracked.isAlive = true;
+      // Tracked so that `stop()` can tear it down if the peer never answers
+      // the close.
+      this._sockets.add(tracked);
+      ws.on('close', () => this._sockets.delete(tracked));
+      ws.on('error', () => ws.terminate());
+      ws.close(refusal.code, refusal.reason);
+    });
   }
 
   private _accept(

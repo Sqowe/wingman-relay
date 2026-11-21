@@ -36,8 +36,16 @@
  *
  * A room belongs to the window that opened it, and the traffic for that room
  * goes to that window — not to whichever host happens to be first in a list.
- * The same holds for a pairing channel: it belongs to the window that
- * announced it.
+ * A window writes only into its own rooms. The same holds for a pairing
+ * channel: it belongs to the window that announced it, and only that window
+ * may send on it.
+ *
+ * A room id is created once per window and kept across reconnects, so a
+ * newer connection of the same machine that opens a room which an older
+ * connection holds is that window **coming back** — after a network change
+ * the relay often still holds the old connection, because the keep-alive has
+ * not noticed yet. The newer connection takes the room over, the way a newer
+ * device connection takes over its device id.
  *
  * ## One host, one machine
  *
@@ -70,11 +78,60 @@
  */
 
 import {
+  RELAY_CLOSE_MACHINE_OFFLINE,
+  RELAY_CLOSE_NOT_PAIRED,
+  RELAY_CLOSE_UNKNOWN_PAIRING,
   RELAY_MAX_PAIRS,
   RELAY_MAX_ROOMS,
+  RELAY_REVISION,
   decodeRelayEnvelope,
   type RelayEnvelope,
 } from './envelope.js';
+
+/**
+ * Whether a device may connect, and if not, why.
+ *
+ * - `offline` — the machine has no window online, or no window that is
+ *   connected right now has announced its devices. Telling this apart from
+ *   `not-paired` matters: a window that has just come back opens its room
+ *   before it announces its devices, and a phone that connects in between
+ *   must not be told it was unpaired.
+ * - `not-paired` — the machine is online and does not allow this device.
+ */
+export type DeviceAdmission = 'ok' | 'offline' | 'not-paired';
+
+/**
+ * Whether a pairing session may connect, and if not, why.
+ *
+ * - `offline` — the machine has no window online.
+ * - `unknown` — the machine is online and has no such pairing channel.
+ */
+export type PairAdmission = 'ok' | 'offline' | 'unknown';
+
+/** How a phone is refused: the close code and the reason a browser shows. */
+export interface Refusal {
+  code: number;
+  reason: string;
+}
+
+/**
+ * The close a refused device gets.
+ *
+ * In the core rather than in the adapters, so both targets refuse a phone
+ * with the same code and the same words.
+ */
+export function deviceRefusal(admission: Exclude<DeviceAdmission, 'ok'>): Refusal {
+  return admission === 'offline'
+    ? { code: RELAY_CLOSE_MACHINE_OFFLINE, reason: 'machine offline' }
+    : { code: RELAY_CLOSE_NOT_PAIRED, reason: 'not paired' };
+}
+
+/** The close a refused pairing session gets. */
+export function pairRefusal(admission: Exclude<PairAdmission, 'ok'>): Refusal {
+  return admission === 'offline'
+    ? { code: RELAY_CLOSE_MACHINE_OFFLINE, reason: 'machine offline' }
+    : { code: RELAY_CLOSE_UNKNOWN_PAIRING, reason: 'unknown pairing channel' };
+}
 
 /**
  * A connection the router can talk to.
@@ -141,6 +198,8 @@ export interface MachineSnapshot {
   rooms: string[];
   /** The device ids the machine allows. */
   allowedDevices: string[];
+  /** The windows, by host id, that have announced the device list. */
+  announcers: string[];
   /** The pairing channels the machine has open. */
   announcedPairs: string[];
   /** Which host owns each pairing channel, by host id. */
@@ -193,6 +252,19 @@ interface MachineState {
   rooms: Set<string>;
   /** The device ids the host has announced. */
   allowedDevices: Set<string>;
+  /**
+   * The windows, by host id, that have announced the device list on their
+   * current connection.
+   *
+   * The machine is ready to admit phones only while at least one of them is
+   * still connected. Readiness belongs to live connections, not to the
+   * machine: a window that reconnects — taking its room over from the
+   * connection it left behind — has not said anything on its new connection
+   * yet, and a list announced by a connection that is gone may be out of
+   * date. Until a live window has spoken, a phone is told the machine is
+   * offline rather than that it was unpaired.
+   */
+  announcers: Set<string>;
   /** Connected devices, by id. */
   devices: Map<string, RelayPeer>;
   /** The rooms each device has a session in. */
@@ -277,6 +349,7 @@ export class RelayRouter {
     return {
       rooms: [...state.rooms],
       allowedDevices: [...state.allowedDevices],
+      announcers: [...state.announcers],
       announcedPairs: [...state.announcedPairs],
       pairOwners,
       deviceRooms,
@@ -293,10 +366,22 @@ export class RelayRouter {
    */
   public restoreMachineState(
     machine: string,
-    state: { allowedDevices: string[]; announcedPairs: string[]; pairOwners: Record<string, string> },
+    state: {
+      allowedDevices: string[];
+      /**
+       * The windows, by host id, that had announced the device list. A
+       * state written before the field existed lacks it, and is treated as
+       * "nobody has announced": the phones are told the machine is offline
+       * until a window announces again, which it does on every connection.
+       */
+      announcers?: string[];
+      announcedPairs: string[];
+      pairOwners: Record<string, string>;
+    },
   ): void {
     const target = this._ensureMachine(machine);
     target.allowedDevices = new Set(state.allowedDevices);
+    target.announcers = new Set(state.announcers ?? []);
     target.announcedPairs = new Set(state.announcedPairs);
     target.pairOwners = new Map(Object.entries(state.pairOwners));
   }
@@ -320,18 +405,54 @@ export class RelayRouter {
    * that is not on the list is refused before any ciphertext is exchanged.
    */
   public mayConnectDevice(machine: string, device: string): boolean {
+    return this.deviceAdmission(machine, device) === 'ok';
+  }
+
+  /**
+   * Whether a device may connect, and if not, why — see
+   * {@link DeviceAdmission}. The adapters refuse with {@link deviceRefusal}.
+   */
+  public deviceAdmission(machine: string, device: string): DeviceAdmission {
     const state = this._machines.get(machine);
-    return (
-      Boolean(state && state.hosts.size > 0) && state?.allowedDevices.has(device) === true
-    );
+    if (!state || state.hosts.size === 0 || !this._hasLiveAnnouncer(state)) return 'offline';
+    return state.allowedDevices.has(device) ? 'ok' : 'not-paired';
+  }
+
+  /**
+   * Whether a window that is connected right now has announced the device
+   * list.
+   *
+   * Checked against the live hosts rather than trusted as stored: after a
+   * hibernation the stored announcers are only as current as the last
+   * write, and a host id that is no longer connected must not make the
+   * machine look ready.
+   */
+  private _hasLiveAnnouncer(state: MachineState): boolean {
+    for (const hostId of state.announcers) {
+      if (state.hostsById.has(hostId)) return true;
+    }
+    return false;
   }
 
   /** Whether a pairing session may connect. */
   public mayConnectPair(machine: string, pairId: string): boolean {
+    return this.pairAdmission(machine, pairId) === 'ok';
+  }
+
+  /**
+   * Whether a pairing session may connect, and if not, why — see
+   * {@link PairAdmission}. The adapters refuse with {@link pairRefusal}.
+   */
+  public pairAdmission(machine: string, pairId: string): PairAdmission {
     const state = this._machines.get(machine);
-    return (
-      Boolean(state && state.hosts.size > 0) && state?.announcedPairs.has(pairId) === true
-    );
+    if (!state || state.hosts.size === 0) return 'offline';
+    if (!state.announcedPairs.has(pairId)) return 'unknown';
+    // A channel is open only while the window that announced it is
+    // connected. After a hibernation the stored channels are only as current
+    // as the last write; one whose window did not come back has nobody to
+    // pair with, and a phone admitted to it would wait for ever.
+    const owner = state.pairOwners.get(pairId);
+    return owner !== undefined && state.hostsById.has(owner) ? 'ok' : 'unknown';
   }
 
   /** Record a peer and the role it connected with. */
@@ -351,6 +472,12 @@ export class RelayRouter {
         state.hosts.set(peer, new Set<string>());
         state.hostsById.set(registration.hostId, peer);
         this._restoreHost(peer, registration);
+      }
+      // A new connection is greeted with the relay's revision, before
+      // anything else is sent on it. A host restored after a hibernation is
+      // not a new connection, and is not greeted again.
+      if (!registration.restored) {
+        this._send(peer, { op: 'welcome', rev: RELAY_REVISION });
       }
       return;
     }
@@ -437,21 +564,26 @@ export class RelayRouter {
       machine.hosts.delete(peer);
       if (registration.hostId && machine.hostsById.get(registration.hostId) === peer) {
         machine.hostsById.delete(registration.hostId);
+        // What this connection announced goes with it: the machine is ready
+        // for phones only while a connected window has spoken.
+        machine.announcers.delete(registration.hostId);
       }
       for (const room of rooms) {
         machine.rooms.delete(room);
         if (machine.roomOwners.get(room) === peer) machine.roomOwners.delete(room);
         this._leaveRoom(machine, room, peer);
       }
-      // The pairing channels this window opened go with it.
+      // The pairing channels this window opened go with it: the code it
+      // showed is gone, and the phone needs a new one.
       for (const [pairId, hostId] of [...machine.pairOwners]) {
         if (hostId !== registration.hostId) continue;
         machine.pairOwners.delete(pairId);
         machine.announcedPairs.delete(pairId);
         const socket = machine.pairs.get(pairId);
         if (socket) {
+          const refusal = pairRefusal('unknown');
           this._revoke(socket);
-          this._close(socket, 1001, 'host gone');
+          this._close(socket, refusal.code, refusal.reason);
         }
       }
       // The machine is only offline when its last window goes away.
@@ -460,10 +592,12 @@ export class RelayRouter {
         this._onStateChanged(registration.machine);
         return;
       }
-      // Tell the devices the rooms are gone *before* closing them.
+      // Tell the devices the rooms are gone *before* closing them — with the
+      // same code a phone that connects now would be refused with.
       this._sendRooms(machine);
-      for (const device of machine.devices.values()) this._close(device, 1001, 'host gone');
-      for (const pair of machine.pairs.values()) this._close(pair, 1001, 'host gone');
+      const offline = deviceRefusal('offline');
+      for (const device of machine.devices.values()) this._close(device, offline.code, offline.reason);
+      for (const pair of machine.pairs.values()) this._close(pair, offline.code, offline.reason);
       machine.devices.clear();
       machine.deviceRooms.clear();
       machine.pairs.clear();
@@ -559,14 +693,11 @@ export class RelayRouter {
       }
       registration.machine = envelope.machine;
 
-      // A room belongs to one window: another window cannot take it over.
+      // A room held by another connection of this machine is this window
+      // coming back: the newer connection takes it over.
       const owner = state.roomOwners.get(envelope.room);
       if (owner && owner !== peer) {
-        this._stats.framesDropped++;
-        this._onLog(
-          `dropped an open for a room another window already owns: ${envelope.room}`,
-        );
-        return;
+        this._handOverRoom(state, envelope.room, owner);
       }
       if (!state.rooms.has(envelope.room) && state.rooms.size >= RELAY_MAX_ROOMS) {
         this._stats.framesDropped++;
@@ -615,16 +746,17 @@ export class RelayRouter {
           this._onLog(`dropped a device list for another machine: ${envelope.machine}`);
           return;
         }
-        const previous = state.allowedDevices;
         state.allowedDevices = new Set(envelope.devices);
+        if (registration.hostId) state.announcers.add(registration.hostId);
         // A device that is no longer on the list loses its connection at
         // once — it must not keep sending frames until it happens to
-        // disconnect.
+        // disconnect — and it is told why, with the code it would be refused
+        // with if it connected now.
+        const notPaired = deviceRefusal('not-paired');
         for (const [device, devicePeer] of [...state.devices]) {
           if (state.allowedDevices.has(device)) continue;
-          if (!previous.has(device) && !state.devices.has(device)) continue;
           this._revoke(devicePeer);
-          this._close(devicePeer, 1000, 'no longer paired');
+          this._close(devicePeer, notPaired.code, notPaired.reason);
         }
         this._onStateChanged(bound);
         return;
@@ -680,6 +812,14 @@ export class RelayRouter {
         return;
       }
       case 'frame': {
+        // A window writes only into its own rooms. The phone could not open
+        // a frame labelled with a room it holds no session key for, but the
+        // relay does not forward it in the first place.
+        if (state.roomOwners.get(envelope.room) !== peer) {
+          this._stats.framesDropped++;
+          this._onLog(`dropped a frame for a room this window does not own: ${envelope.room}`);
+          return;
+        }
         const target = state.devices.get(envelope.device ?? '');
         if (!target) {
           this._stats.framesDropped++;
@@ -695,6 +835,14 @@ export class RelayRouter {
         return;
       }
       case 'pairFrame': {
+        // Only the window that announced a pairing channel may send on it.
+        if (state.pairOwners.get(envelope.pairId) !== registration.hostId) {
+          this._stats.framesDropped++;
+          this._onLog(
+            `dropped a pairing frame on a channel this window does not own: ${envelope.pairId}`,
+          );
+          return;
+        }
         const target = state.pairs.get(envelope.pairId);
         if (!target) {
           this._stats.framesDropped++;
@@ -759,19 +907,9 @@ export class RelayRouter {
         });
         return;
       }
-      case 'pairFrame': {
-        if (machine.hosts.size === 0) {
-          this._stats.framesDropped++;
-          this._onLog('dropped a pairing frame: no host is online');
-          return;
-        }
-        this._send(this._hostForPair(machine, envelope.pairId), {
-          op: 'pairFrame',
-          pairId: envelope.pairId,
-          ct: envelope.ct,
-        });
-        return;
-      }
+      // A device's connection carries room traffic only: pairing has its
+      // own connection, admitted for one channel. A `pairFrame` here falls
+      // through to the refusal below.
       default:
         this._stats.framesMalformed++;
         this._onLog(`dropped an envelope a device may not send: ${envelope.op}`);
@@ -836,6 +974,7 @@ export class RelayRouter {
         roomOwners: new Map(),
         rooms: new Set(),
         allowedDevices: new Set(),
+        announcers: new Set(),
         devices: new Map(),
         deviceRooms: new Map(),
         announcedPairs: new Set(),
@@ -845,6 +984,34 @@ export class RelayRouter {
       this._machines.set(machine, state);
     }
     return state;
+  }
+
+  /**
+   * Take a room away from the connection that holds it, for a newer
+   * connection of the same machine.
+   *
+   * The newer connection is the same window coming back (see the module
+   * header). Refusing it would leave the window believing it is online while
+   * its room stays with a dead connection — and is lost altogether once the
+   * keep-alive closes that connection.
+   *
+   * The devices see the room go offline here, and come back when the newer
+   * connection's `open` is applied: their encrypted sessions were with the
+   * old connection, and they have to start new ones. The old connection is
+   * closed once it holds no room.
+   */
+  private _handOverRoom(state: MachineState, room: string, previous: RelayPeer): void {
+    this._leaveRoom(state, room, previous);
+    state.rooms.delete(room);
+    state.roomOwners.delete(room);
+    const previousRooms = state.hosts.get(previous);
+    previousRooms?.delete(room);
+    this._sendRooms(state);
+    this._onLog(`handed a room over to a newer connection of its window: ${room}`);
+    if (previousRooms && previousRooms.size === 0) {
+      this._revoke(previous);
+      this._close(previous, 1000, 'replaced');
+    }
   }
 
   /** The host that owns a room. */

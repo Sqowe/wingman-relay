@@ -85,6 +85,7 @@ docs/         the protocol contract and the self-hosting guide
 | `/ws/v1/host`, `/ws/v1/device`, `/ws/v1/pair` | The WebSocket endpoints. |
 | `/pair` | The phone's page — the loader. This is the URL the QR code points at. |
 | `/healthz` | `ok`, for a container health check. |
+| `/<file>` | The loader's other files — its script, the manifest, the service worker, the icons. |
 
 Everything else is a 404: the relay is a pipe, not a website.
 
@@ -113,8 +114,10 @@ npm run build
 
 - The relay token is the only secret, and it lives in the extension's
   `SecretStorage` — never in `settings.json`, never in the image.
-- A device is refused at the HTTP level unless the host has announced its
-  id, so no ciphertext is ever exchanged with a stranger.
+- A device is refused unless the host has announced its id, so no
+  ciphertext is ever exchanged with a stranger. A phone is refused with a
+  close code a browser can read — "not paired", "machine offline", "unknown
+  pairing channel" — so it can tell its user what to do.
 - The relay stores nothing. There is no database, no log of message
   contents, and no state that survives a restart.
 - The one thing the relay is trusted with is the loader's JavaScript, which

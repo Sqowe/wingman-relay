@@ -108,6 +108,46 @@ function collect(socket: RuntimeSocket): { received: Record<string, unknown>[] }
   return { received };
 }
 
+/**
+ * Open a real WebSocket client against the runtime — the way a phone or the
+ * extension would — and report how it ends.
+ *
+ * `closed` resolves with the close code and reason the relay sent, and how
+ * many messages arrived before it; `firstMessage` with the first envelope.
+ */
+async function connectClient(
+  path: string,
+  headers: Record<string, string> = {},
+): Promise<{
+  socket: WebSocket;
+  closed: Promise<{ code: number; reason: string; messages: number }>;
+  firstMessage: Promise<unknown>;
+}> {
+  const url = await mf!.ready;
+  const target = new URL(path, url);
+  target.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+  const socket = new WebSocket(target, { headers });
+  let messages = 0;
+  let resolveFirst: (value: unknown) => void = () => {};
+  const firstMessage = new Promise<unknown>((resolve) => {
+    resolveFirst = resolve;
+  });
+  socket.on('message', (data: Buffer) => {
+    messages++;
+    resolveFirst(JSON.parse(data.toString('utf8')));
+  });
+  const closed = new Promise<{ code: number; reason: string; messages: number }>((resolve) => {
+    socket.once('close', (code: number, reason: Buffer) =>
+      resolve({ code, reason: reason.toString('utf8'), messages }),
+    );
+  });
+  await new Promise<void>((resolve, reject) => {
+    socket.once('open', () => resolve());
+    socket.once('error', reject);
+  });
+  return { socket, closed, firstMessage };
+}
+
 describe('the Worker in workerd', () => {
   it('says so when the static assets binding is missing', async () => {
     // Miniflare replaces the default entrypoint with the assets proxy when
@@ -145,9 +185,39 @@ describe('the Worker in workerd', () => {
     expect(status).toBe(401);
   });
 
-  it('refuses a device the host has not announced', async () => {
-    const { status } = await upgrade(`/ws/v1/device?machine=${MACHINE}&device=stranger`);
-    expect(status).toBe(403);
+  it('refuses a phone with a close code a browser can read', async () => {
+    // A browser does not show a page the status of a refused upgrade, so a
+    // phone is accepted and closed at once with a code. This is the runtime
+    // doing it for real: a 101, then a close frame, and nothing else.
+    const machine = 'machine-refusals';
+    const offline = await connectClient(`/ws/v1/device?machine=${machine}&device=d1`);
+    expect(await offline.closed).toEqual({ code: 4503, reason: 'machine offline', messages: 0 });
+
+    const host = await connectClient(`/ws/v1/host?machine=${machine}`, {
+      Authorization: `Bearer ${TOKEN}`,
+    });
+    host.socket.send(JSON.stringify({ op: 'open', machine, room: 'room-1' }));
+    host.socket.send(JSON.stringify({ op: 'devices', machine, devices: ['d1'] }));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    const stranger = await connectClient(`/ws/v1/device?machine=${machine}&device=stranger`);
+    expect(await stranger.closed).toEqual({ code: 4403, reason: 'not paired', messages: 0 });
+
+    const pairing = await connectClient(`/ws/v1/pair?machine=${machine}&pair=p-unknown`);
+    expect(await pairing.closed).toEqual({
+      code: 4404,
+      reason: 'unknown pairing channel',
+      messages: 0,
+    });
+    host.socket.close();
+  });
+
+  it('greets a host with the relay revision', async () => {
+    const host = await connectClient(`/ws/v1/host?machine=machine-greeting`, {
+      Authorization: `Bearer ${TOKEN}`,
+    });
+    expect(await host.firstMessage).toEqual({ op: 'welcome', rev: 1 });
+    host.socket.close();
   });
 
   it('answers a protocol ping with a pong', async () => {
@@ -189,28 +259,37 @@ describe('the Worker in workerd', () => {
     hostSocket!.send(JSON.stringify({ op: 'open', machine: MACHINE, room: 'room-1' }));
     hostSocket!.send(JSON.stringify({ op: 'devices', machine: MACHINE, devices: [DEVICE] }));
 
-    // The device is refused until the relay has processed the host's
-    // announcement, so the connection is retried briefly.
+    // The device is refused — accepted and closed with "machine offline" —
+    // until the relay has processed the host's announcement, so the
+    // connection is retried briefly. An admitted device is sent the rooms
+    // straight away; a refused one is closed without a message.
     let deviceSocket: RuntimeSocket | undefined;
+    let device: { received: Record<string, unknown>[] } | undefined;
     for (let attempt = 0; attempt < 20 && !deviceSocket; attempt++) {
-      const attempt2 = await upgrade(`/ws/v1/device?machine=${MACHINE}&device=${DEVICE}`);
-      if (attempt2.socket) deviceSocket = attempt2.socket;
-      else await new Promise((resolve) => setTimeout(resolve, 50));
+      const candidate = await upgrade(`/ws/v1/device?machine=${MACHINE}&device=${DEVICE}`);
+      if (candidate.socket) {
+        const seen = collect(candidate.socket);
+        candidate.socket.accept();
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        if (seen.received.length > 0) {
+          deviceSocket = candidate.socket;
+          device = seen;
+          break;
+        }
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
     }
     expect(deviceSocket).toBeDefined();
-    const device = collect(deviceSocket!);
-    deviceSocket!.accept();
 
     // The device is told which rooms are open.
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(device.received[0]).toEqual({ op: 'rooms', rooms: ['room-1'] });
+    expect(device!.received[0]).toEqual({ op: 'rooms', rooms: ['room-1'] });
 
     // The host's frame reaches the device.
     hostSocket!.send(
       JSON.stringify({ op: 'frame', room: 'room-1', device: DEVICE, ct: 'AAAA' }),
     );
     await new Promise((resolve) => setTimeout(resolve, 100));
-    expect(device.received[1]).toEqual({
+    expect(device!.received[1]).toEqual({
       op: 'frame',
       room: 'room-1',
       device: DEVICE,

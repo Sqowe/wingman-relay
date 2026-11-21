@@ -13,8 +13,8 @@
  * come from, and the difference matters:
  *
  * - **The Durable Object's storage** holds the machine's *shared* state: the
- *   rooms it has open, the devices it allows, the pairing channels it has
- *   announced, and which window owns each of them.
+ *   devices it allows, the pairing channels it has announced, and which
+ *   window owns each channel.
  * - **Each socket's attachment** holds only what is *about that socket*: its
  *   role, its ids, and — for a host — the rooms it had opened.
  *
@@ -41,6 +41,8 @@ import {
 } from '../core/envelope.js';
 import {
   RelayRouter,
+  type DeviceAdmission,
+  type PairAdmission,
   type PeerRegistration,
   type PeerRole,
   type RelayPeer,
@@ -86,6 +88,12 @@ export interface SocketAttachment {
 /** The machine's shared state, as it is kept in storage. */
 export interface MachineStorageState {
   allowedDevices: string[];
+  /**
+   * The windows, by host id, that have announced the device list on their
+   * current connection. Optional because a state written before the field
+   * existed lacks it.
+   */
+  announcers?: string[];
   announcedPairs: string[];
   /** Which host owns each pairing channel, by host id. */
   pairOwners: Record<string, string>;
@@ -165,9 +173,19 @@ export class MachineSession {
     return this._router.mayConnectDevice(this._machine, device);
   }
 
+  /** Whether a device may connect, and if not, why. */
+  public deviceAdmission(device: string): DeviceAdmission {
+    return this._router.deviceAdmission(this._machine, device);
+  }
+
   /** Whether a pairing session may connect. */
   public mayConnectPair(pairId: string): boolean {
     return this._router.mayConnectPair(this._machine, pairId);
+  }
+
+  /** Whether a pairing session may connect, and if not, why. */
+  public pairAdmission(pairId: string): PairAdmission {
+    return this._router.pairAdmission(this._machine, pairId);
   }
 
   /**
@@ -282,6 +300,7 @@ export class MachineSession {
     if (this._storage) {
       const shared: MachineStorageState = {
         allowedDevices: state.allowedDevices,
+        announcers: state.announcers,
         announcedPairs: state.announcedPairs,
         pairOwners: state.pairOwners,
       };

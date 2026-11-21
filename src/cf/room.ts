@@ -41,6 +41,7 @@ import {
   RELAY_HOST_PATH,
   RELAY_PAIR_PATH,
 } from '../core/envelope.js';
+import { deviceRefusal, pairRefusal } from '../core/router.js';
 import { MachineSession, type SessionSocket, type SessionStorage } from './session.js';
 
 /**
@@ -100,6 +101,13 @@ export async function serveStatic(
 export interface RoomContext {
   /** Accept a WebSocket: the HTTP response and the socket itself. */
   acceptWebSocket(): { response: Response; socket: SessionSocket };
+  /**
+   * Accept a WebSocket only to close it at once with a code — how a phone
+   * is refused, because a browser does not show a page the status of a
+   * refused upgrade but does show a close code. The socket is not handed to
+   * the object: nothing is ever routed on it.
+   */
+  refuseWebSocket(code: number, reason: string): Response;
   /**
    * The sockets this object holds.
    *
@@ -186,14 +194,20 @@ export class MachineRoomCore {
     } else if (url.pathname === RELAY_DEVICE_PATH) {
       role = 'device';
       if (!device) return new Response('device is required', { status: 400 });
-      if (!session.mayConnectDevice(device)) {
-        return new Response('unknown device', { status: 403 });
+      // A phone is refused with a close code rather than an HTTP status:
+      // the browser shows a page the one and not the other.
+      const admission = session.deviceAdmission(device);
+      if (admission !== 'ok') {
+        const refusal = deviceRefusal(admission);
+        return this._ctx.refuseWebSocket(refusal.code, refusal.reason);
       }
     } else if (url.pathname === RELAY_PAIR_PATH) {
       role = 'pair';
       if (!pairId) return new Response('pair is required', { status: 400 });
-      if (!session.mayConnectPair(pairId)) {
-        return new Response('unknown pairing channel', { status: 403 });
+      const admission = session.pairAdmission(pairId);
+      if (admission !== 'ok') {
+        const refusal = pairRefusal(admission);
+        return this._ctx.refuseWebSocket(refusal.code, refusal.reason);
       }
     } else {
       return new Response('unknown path', { status: 404 });

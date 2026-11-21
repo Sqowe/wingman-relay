@@ -24,6 +24,12 @@ routing rules live in [AI_CORE.md](AI_CORE.md), the Node adapter in
 - The Worker serves the static assets and dispatches upgrades; the Durable Object does the
   routing. An upgrade that is not a real WebSocket upgrade gets 426 — it must not wake a Durable
   Object for nothing.
+- A phone that may not connect is refused through `RoomContext.refuseWebSocket(code, reason)`: a
+  `WebSocketPair` whose server half is `accept()`ed on its own — **not** `ctx.acceptWebSocket()`,
+  so it never joins the object's hibernation set — closed at once, and answered with `101` and the
+  client half. The code and the words come from the core's `deviceRefusal` / `pairRefusal`. The
+  workerd test (`test/cloudflare.test.ts`) checks with a real client that the close code arrives
+  and nothing else does.
 
 ## The machine id is the external one
 

@@ -8,12 +8,15 @@ nothing, and understands nothing about what it carries. The relay is deployed by
 own Node server or on Cloudflare Workers — and is the only piece of infrastructure Remote Control
 needs.
 
-> Status: **implemented and in use** — the routing core, both deployment targets, the protocol
-> contract and the self-hosting guide are built; one behaviour suite (113 tests) runs against both
-> targets.
-> [ARCHITECTURE.md](ARCHITECTURE.md) is the authoritative design source; the design that produced
-> the relay lives in the sibling **Sqowe Wingman** repository
-> (`../sqowe-wingman/docs/design/remote-control.md`).
+> Status: **implemented, not yet used by a released extension** — the routing core, both
+> deployment targets, the protocol contract and the self-hosting guide are built; the extension's
+> side of the connection and the phone's loader are still to come. One behaviour suite runs
+> against both targets (214 tests in all).
+> [ARCHITECTURE.md](ARCHITECTURE.md) is the authoritative design source, and
+> [docs/protocol.md](docs/protocol.md) is the **only** full description of the wire contract — the
+> extension's design document points here rather than repeating it. The design that produced the
+> relay lives in the sibling **Sqowe Wingman** repository
+> (`../sqowe-wingman/docs/design/remote-control.md`); it is private, and is not copied here.
 >
 > Build & test: `npm install`, `npm test`, `npm run typecheck`, `npm run build`, `npm run dev`.
 
@@ -65,8 +68,10 @@ needs.
   never catch a wrong sentence. Recurring traps: a Durable Object's `ctx.id` is a *generated* id,
   not the machine id the object was named under; the session keys peers by the raw socket, so a
   fresh wrapper per callback makes every message drop; a woken object must restore its table
-  before it admits a device; and the Node target learns the machine id from the host's first
-  `open`, while the Cloudflare target needs it in `?machine=` before the upgrade. This repository
+  before it admits a device; the Cloudflare target needs the machine id in `?machine=` to route
+  the upgrade at all, and the Node target binds the host to it at the upgrade too (falling back to
+  the first `open` only when the query is absent); and a refused phone is a connection that opens
+  and is closed with a code, not a failed upgrade. This repository
   has no semantic index — grep `src/core/router.ts` for the routing rules, `src/core/envelope.ts`
   for the ops and the limits, and read `docs/protocol.md` before describing how the relay
   behaves. Cite `file:line` so the claim is checkable. Having built the thing in this same
@@ -79,7 +84,7 @@ needs.
   `NodeNext` resolution.
 - **Tests** — Vitest, one behaviour suite run against both targets; esbuild only to bundle the
   Worker for the workerd test; Miniflare/workerd for the Cloudflare target's integration test.
-- **Gates** — `npm test` (113 tests) and `npm run typecheck` (the Node target *and* the Cloudflare
+- **Gates** — `npm test` (214 tests) and `npm run typecheck` (the Node target *and* the Cloudflare
   target — a change in one is not type-checked by the other).
 - **Secrets** — the relay token comes from the environment (`RELAY_TOKEN`), or from
   `npx wrangler secret put RELAY_TOKEN` on Workers. It never goes into a file, a log line, the
