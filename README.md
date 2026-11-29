@@ -84,10 +84,13 @@ docs/         the protocol contract and the self-hosting guide
 |---|---|
 | `/ws/v1/host`, `/ws/v1/device`, `/ws/v1/pair` | The WebSocket endpoints. |
 | `/pair` | The phone's page — the loader. This is the URL the QR code points at. |
-| `/healthz` | `ok`, for a container health check. |
+| `/` | The same page. |
+| `/healthz` | `ok`, for a container health check (Node target). |
 | `/<file>` | The loader's other files — its script, the manifest, the service worker, the icons. |
 
-Everything else is a 404: the relay is a pipe, not a website.
+Everything else is a 404: the relay is a pipe, not a website. Everything it
+serves over plain HTTP carries `Content-Security-Policy: frame-ancestors
+'none'`, so no other site can show the phone's page inside its own.
 
 ## The keep-alive
 

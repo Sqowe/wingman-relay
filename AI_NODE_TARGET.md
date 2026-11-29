@@ -56,7 +56,13 @@ where this sits; this file is the coding contract. The routing rules live in
   be able to walk out of the directory (`../../etc/passwd`).
 - Content types are explicit per extension; anything unknown falls back to
   `application/octet-stream`.
-- A missing loader file answers 404 with the "not built yet" text, not a stack trace.
+- Every response of `_onRequest` — the page, its files, `/healthz`, a 403 or a 404 — carries
+  `Content-Security-Policy: frame-ancestors 'none'` (`PAGE_FRAME_POLICY`), set with `setHeader`
+  before any `writeHead`. The Cloudflare target sends the same header; the two must stay the same.
+- A missing file answers 404, never a stack trace: with the "not built yet" text only when the
+  loader's `index.html` is missing too, and with a plain `not found` otherwise — a browser asks
+  for files the loader does not have (`/favicon.ico`), and those must not claim the loader is
+  missing.
 - The loader's files are copied in from the extension repository; the relay never builds them.
 
 ## Runtime, secrets & configuration

@@ -71,25 +71,69 @@ export interface AssetFetcher {
 }
 
 /**
- * Forward a request to the static assets.
+ * The security policy the relay sends with the phone's page: no other site
+ * may show it inside a frame of its own.
  *
- * The phone's page — the loader, the manifest, the service worker and the
- * icons — is served by Cloudflare's static assets, and the relay's own code
- * is only the forwarding.
+ * The page's own policy is a `<meta>` tag in the loader's `index.html`, and a
+ * `<meta>` tag cannot say who may frame a page — only a header can. The
+ * browser enforces both policies, so this one adds the framing rule and
+ * loosens nothing. The Node target sends the same header
+ * (`src/node/server.ts`).
+ */
+export const PAGE_FRAME_POLICY = "frame-ancestors 'none'";
+
+/** The path the pairing QR code points at. */
+const PAIR_PAGE_PATH = '/pair';
+
+/**
+ * Serve the phone's page from the static assets.
+ *
+ * The page — the loader, the manifest, the service worker and the icons — is
+ * served by Cloudflare's static assets. The relay's own code does two things
+ * on the way:
+ *
+ * - **`/pair` is the page.** The QR code points at `/pair`, and the assets
+ *   hold no file of that name, so the assets are asked for `/`, where they
+ *   serve `index.html`. Not for `/index.html`: the assets answer that with a
+ *   redirect to `/`.
+ * - **Every response forbids framing** ({@link PAGE_FRAME_POLICY}). This only
+ *   reaches every file because the Worker runs before the assets
+ *   (`run_worker_first = true` in `wrangler.toml.example`); without it, a
+ *   file that exists is served without the Worker ever running.
  *
  * The function lives here rather than in the Worker so that it can be tested
- * without the Workers runtime: Miniflare replaces the default entrypoint with
- * the assets proxy whenever assets are configured, so the Worker would never
- * see the request in a test.
+ * without the Workers runtime.
  */
 export async function serveStatic(
   request: Request,
   assets: AssetFetcher | undefined,
 ): Promise<Response> {
   if (!assets) {
-    return new Response('the ASSETS binding is missing', { status: 500 });
+    return forbidFraming(new Response('the ASSETS binding is missing', { status: 500 }));
   }
-  return assets.fetch(request);
+  const url = new URL(request.url);
+  if (url.pathname === PAIR_PAGE_PATH) {
+    const page = new URL(url);
+    page.pathname = '/';
+    return forbidFraming(await assets.fetch(new Request(page, request)));
+  }
+  return forbidFraming(await assets.fetch(request));
+}
+
+/**
+ * The same response, with the header that forbids framing.
+ *
+ * A response from the assets has headers that cannot be changed, so the
+ * response is copied — its status, its other headers and its body are kept.
+ */
+function forbidFraming(response: Response): Response {
+  const headers = new Headers(response.headers);
+  headers.set('Content-Security-Policy', PAGE_FRAME_POLICY);
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
 }
 
 /**

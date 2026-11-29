@@ -8,7 +8,13 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { MachineRoomCore, type RoomContext } from '../src/cf/room.js';
+import {
+  MachineRoomCore,
+  PAGE_FRAME_POLICY,
+  serveStatic,
+  type AssetFetcher,
+  type RoomContext,
+} from '../src/cf/room.js';
 import type { SessionSocket, SessionStorage } from '../src/cf/session.js';
 import {
   RELAY_CLOSE_MACHINE_OFFLINE,
@@ -530,5 +536,70 @@ describe('restored host ids', () => {
     expect(firstId).toBeTruthy();
     expect(secondId).toBeTruthy();
     expect(secondId).not.toBe(firstId);
+  });
+});
+
+/** Static assets, in memory: they remember what they were asked for. */
+class FakeAssets implements AssetFetcher {
+  public readonly asked: string[] = [];
+  /** The responses the assets gave, as they gave them. */
+  public readonly given: Response[] = [];
+
+  constructor(private readonly _answer: () => Response) {}
+
+  public async fetch(request: Request): Promise<Response> {
+    this.asked.push(new URL(request.url).pathname);
+    const response = this._answer();
+    this.given.push(response);
+    return response;
+  }
+}
+
+describe('the phone page', () => {
+  const page = () =>
+    new Response('the phone page', {
+      status: 200,
+      headers: { 'Content-Type': 'text/html', ETag: '"v1"' },
+    });
+
+  it('asks the assets for the page when the pairing link opens /pair', async () => {
+    // The QR code points at /pair, and the assets hold no file of that name.
+    // The page is index.html, which the assets serve at `/` — `/index.html`
+    // would be answered with a redirect.
+    const assets = new FakeAssets(page);
+    const response = await serveStatic(new Request('https://relay.example/pair'), assets);
+    expect(assets.asked).toEqual(['/']);
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe('the phone page');
+  });
+
+  it('passes every other path to the assets unchanged', async () => {
+    const assets = new FakeAssets(page);
+    for (const requested of ['/', '/loader.js', '/sw.js', '/pair/', '/nope']) {
+      await serveStatic(new Request(`https://relay.example${requested}`), assets);
+    }
+    expect(assets.asked).toEqual(['/', '/loader.js', '/sw.js', '/pair/', '/nope']);
+  });
+
+  it('forbids other sites to frame what it serves, and keeps the rest of the response', async () => {
+    const assets = new FakeAssets(
+      () => new Response('missing', { status: 404, headers: { ETag: '"v1"' } }),
+    );
+    const response = await serveStatic(new Request('https://relay.example/nope'), assets);
+    expect(PAGE_FRAME_POLICY).toBe("frame-ancestors 'none'");
+    expect(response.headers.get('content-security-policy')).toBe(PAGE_FRAME_POLICY);
+    expect(response.status).toBe(404);
+    expect(response.headers.get('etag')).toBe('"v1"');
+    expect(await response.text()).toBe('missing');
+    // The assets' own response is copied, not changed: in the Workers runtime
+    // its headers cannot be changed at all.
+    expect(assets.given[0].headers.get('content-security-policy')).toBeNull();
+  });
+
+  it('says so when the static assets binding is missing', async () => {
+    const response = await serveStatic(new Request('https://relay.example/pair'), undefined);
+    expect(response.status).toBe(500);
+    expect(await response.text()).toContain('ASSETS');
+    expect(response.headers.get('content-security-policy')).toBe(PAGE_FRAME_POLICY);
   });
 });

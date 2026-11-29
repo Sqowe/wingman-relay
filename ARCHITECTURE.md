@@ -14,8 +14,10 @@ nothing about what it carries.
 
 > Status: **implemented, not yet used by a released extension** — the routing core, both deployment
 > targets (Node/Docker and Cloudflare Workers/Durable Objects), the protocol contract and the
-> self-hosting guide are built; the extension's side of the connection and the phone's loader are
-> still to come. One behaviour suite runs against both targets (215 tests in all).
+> self-hosting guide are built, and `loader/` holds the phone's loader, copied in from the
+> extension. The extension's side of the connection is built too but not released, and the manual
+> test on a phone is still to be made. One behaviour suite runs against both targets (224 tests in
+> all).
 
 This document does **not** define coding rules — see §8.
 
@@ -128,8 +130,10 @@ so this target has no keep-alive code of its own, unlike the Node target. Coding
   Durable Object's key-value storage, the static-assets binding, and the 16 KiB attachment limit
   that shapes the state split.
 - **The loader** — the phone page (`index.html`, the loader script, the manifest, the service
-  worker, the icons) is built in the extension repository and copied into `loader/`. Until it is,
-  the relay serves a placeholder that says so.
+  worker, the icons) is built in the extension repository and copied into `loader/` with
+  `npm run copy:loader`; `loader/VERSION` records which loader is installed. The page's own
+  security policy is a `<meta>` tag in its `index.html`; the relay adds the one rule a `<meta>`
+  tag cannot carry, that no other site may frame the page.
 
 ## 5. Data Flow & Runtime Model
 
@@ -194,7 +198,8 @@ pairing sessions — and the reason is in [AI_CF_TARGET.md](AI_CF_TARGET.md).
   `RELAY_RATE_WINDOW_MS` as optional vars. `src/cf/wrangler.toml.example` is the template; the
   Durable Object must stay **SQLite-backed**, which the free plan requires.
 - **Loader** — the phone page lives in `loader/`; the Node target serves it from disk, the
-  Workers target through the `[assets]` binding on `./loader`.
+  Workers target through the `[assets]` binding on `./loader`, with the Worker running before the
+  assets (`run_worker_first = true`) so that every file passes through the relay's own code.
 - **Secrets** — the relay token exists in exactly two places: the relay's environment (or the
   Wrangler secret store) and the extension's VS Code `SecretStorage`. Never in a file, a log line,
   an image layer or `settings.json`.
@@ -217,8 +222,8 @@ pairing sessions — and the reason is in [AI_CF_TARGET.md](AI_CF_TARGET.md).
 - **⚠️ Experimental** — the Cloudflare hibernation persistence: the split between the Durable
   Object's storage and the sockets' attachments works and is tested, but it is shaped by platform
   limits and may be replaced.
-- **🔮 Planned** — the loader copy workflow. The relay serves a placeholder page; the built
-  loader is copied in from the extension repository when the phone page changes.
+- **🔮 Planned** — a published Docker image and a "Deploy to Cloudflare" button. Today the image
+  is built from the repository with `docker compose`, and the Worker is deployed with Wrangler.
 
 ## 8. AI Coding Rules and Behavioral Contracts
 

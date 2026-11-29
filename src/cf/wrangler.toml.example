@@ -25,10 +25,18 @@ tag = "v1"
 new_sqlite_classes = ["MachineRoom"]
 
 # The loader's static files — the phone's page, the manifest, the service
-# worker and the icons. Copy the built loader into ./loader before deploying.
+# worker and the icons. The repository carries the built loader in ./loader;
+# `npm run copy:loader` installs a newer one.
+#
+# run_worker_first: the Worker handles every request, files included. Without
+# it, a file that exists is served without the Worker running, so the page at
+# `/` would go out without the header that keeps other sites from framing it.
+# The price is that each file of the page counts as a Worker request (100 000
+# a day on the free plan); opening the page costs fewer than ten.
 [assets]
 directory = "./loader"
 binding = "ASSETS"
+run_worker_first = true
 
 # The token the extension presents. Set it with:
 #   npx wrangler secret put RELAY_TOKEN

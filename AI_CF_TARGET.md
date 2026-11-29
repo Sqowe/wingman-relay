@@ -24,6 +24,17 @@ routing rules live in [AI_CORE.md](AI_CORE.md), the Node adapter in
 - The Worker serves the static assets and dispatches upgrades; the Durable Object does the
   routing. An upgrade that is not a real WebSocket upgrade gets 426 — it must not wake a Durable
   Object for nothing.
+- **The Worker runs before the assets** — `run_worker_first = true` in `wrangler.toml.example`.
+  Without it, a file that exists is served without the Worker running, so nothing the Worker adds
+  reaches the page at `/` (checked in workerd: the header was missing on `/` and `/loader.js`).
+  Keep it on.
+- `serveStatic` (`room.ts`) does two things on the way to the assets, both matching the Node
+  target:
+  - `/pair` — the path the QR code points at — is asked of the assets as `/`, where they serve
+    `index.html`. Never as `/index.html`: the assets answer that with a 307 redirect to `/`.
+  - Every response gets `Content-Security-Policy: frame-ancestors 'none'` (`PAGE_FRAME_POLICY`).
+    A response from the assets has headers that cannot be changed, so it is copied — status,
+    other headers and body kept.
 - A phone that may not connect is refused through `RoomContext.refuseWebSocket(code, reason)`: a
   `WebSocketPair` whose server half is `accept()`ed on its own — **not** `ctx.acceptWebSocket()`,
   so it never joins the object's hibernation set — closed at once, and answered with `101` and the
@@ -99,7 +110,7 @@ routing rules live in [AI_CORE.md](AI_CORE.md), the Node adapter in
 - The token goes in as a Wrangler **secret** (`npx wrangler secret put RELAY_TOKEN`) — never into
   the toml file, never into the bundle.
 - The loader's static files are served by the `[assets]` binding on `./loader`; the relay's code
-  only forwards to it.
+  forwards to it, with the two changes above, and never serves a file of its own.
 - The Workers runtime, the Durable Object storage and the Hibernation API are an external
   dependency: verify a platform API against the installed `@cloudflare/workers-types` and the
   runtime documentation before relying on it, not from memory.

@@ -57,9 +57,14 @@ contract. The rules for the code under test live in [AI_CORE.md](AI_CORE.md),
   directory: on macOS that is under `/var`, a symlink to `/private/var`, and workerd resolves module
   paths against the script's own directory — a mismatch there reads as a path trying to climb out
   of its starting directory.
-- Miniflare's own assets feature *replaces* the default entrypoint with the assets proxy, so the
-  Worker would never see the request. The assets binding is therefore a fake in the test, and what
-  is covered is the forwarding.
+- The assets are **real** — a small folder the test writes, not the repository's `loader/` — and
+  routed the way the deployed relay routes them: `routerConfig: { has_user_worker: true,
+  invoke_user_worker_ahead_of_assets: true }` is `run_worker_first = true`. Without
+  `has_user_worker`, Miniflare sends every request to the assets and the Worker never sees one;
+  without `invoke_user_worker_ahead_of_assets`, a file that exists is served without the Worker,
+  as it would be in production without `run_worker_first`.
+- `serveStatic` itself — `/pair` asked of the assets as `/`, the header on every response, a
+  missing binding — is unit-tested in `test/room.test.ts` with a fake assets binding.
 
 ## Writing a test
 

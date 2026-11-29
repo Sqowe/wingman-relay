@@ -54,7 +54,8 @@
  * ## The host's machine id
  *
  * The host knows its machine id before it connects — the extension keeps it
- * in `globalState` — so it sends it as `?machine=<id>` on the host path.
+ * in a file under its global storage — so it sends it as `?machine=<id>` on
+ * the host path.
  * Here it is what routes the upgrade to the right Durable Object; the Node
  * target does not need it for routing (one process holds every machine), but
  * binds the host to that machine at the upgrade, as this target does.
@@ -195,7 +196,8 @@ export default {
       return stub.fetch(request);
     }
 
-    // The phone's page, the manifest, the service worker and the icons.
+    // The phone's page, the manifest, the service worker and the icons — with
+    // `/pair` mapped to the page, and the header that forbids framing.
     return serveStatic(request, env.ASSETS);
   },
 };

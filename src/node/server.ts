@@ -121,8 +121,8 @@ export interface RelayServerOptions {
    * The directory the phone's page is served from.
    *
    * The loader's files are built in the Sqowe Wingman repository and copied
-   * into `loader/`; until they are, the relay serves a placeholder that says
-   * so. Defaults to `loader` next to the package root.
+   * into `loader/` with `npm run copy:loader`. Defaults to `loader` in the
+   * current directory.
    */
   loaderDir?: string;
   /** Called for every refusal and every dropped frame. */
@@ -158,6 +158,21 @@ class WsPeer implements RelayPeer {
     }
   }
 }
+
+/**
+ * The security policy the relay sends with everything it serves over plain
+ * HTTP: no other site may show the phone's page inside a frame of its own.
+ *
+ * The page's own policy is a `<meta>` tag in the loader's `index.html`, and a
+ * `<meta>` tag cannot say who may frame a page — only a header can. The
+ * browser enforces both policies, so this one adds the framing rule and
+ * loosens nothing. The Cloudflare target sends the same header
+ * (`src/cf/room.ts`).
+ */
+export const PAGE_FRAME_POLICY = "frame-ancestors 'none'";
+
+/** The loader's page, the one file whose absence means the loader is not installed. */
+const LOADER_PAGE = 'index.html';
 
 /** The relay, running on Node. */
 export class RelayServer {
@@ -293,9 +308,15 @@ export class RelayServer {
    *
    * The relay is not a website: it serves the loader's files and answers a
    * health probe, and every other path is a 404.
+   *
+   * Every response here — the page, its files, the health check, a refusal —
+   * forbids other sites to frame it ({@link PAGE_FRAME_POLICY}). A WebSocket
+   * upgrade does not come through here.
    */
   private _onRequest(req: http.IncomingMessage, res: http.ServerResponse): void {
     const url = new URL(req.url ?? '/', 'http://localhost');
+    // Set before any `writeHead`, which merges it into every response below.
+    res.setHeader('Content-Security-Policy', PAGE_FRAME_POLICY);
 
     if (url.pathname === '/healthz') {
       res.writeHead(200, { 'Content-Type': 'text/plain' });
@@ -304,7 +325,7 @@ export class RelayServer {
     }
 
     if (url.pathname === '/pair' || url.pathname === '/') {
-      this._serveLoaderFile(res, 'index.html');
+      this._serveLoaderFile(res, LOADER_PAGE);
       return;
     }
 
@@ -330,12 +351,18 @@ export class RelayServer {
     try {
       content = fs.readFileSync(target);
     } catch {
-      // The loader has not been built yet, or the file is not there.
+      // The file is not there. That says the loader is missing only when its
+      // page is missing too; otherwise it is a path the loader does not have
+      // (a browser asks for `/favicon.ico` on its own, say).
       res.writeHead(404, { 'Content-Type': 'text/plain' });
-      res.end(
-        'The phone page has not been built into this relay yet.\n' +
-          'Copy the built loader from the Sqowe Wingman repository into the loader/ directory.\n',
-      );
+      if (fs.existsSync(path.join(root, LOADER_PAGE))) {
+        res.end('not found\n');
+      } else {
+        res.end(
+          'The phone page has not been built into this relay yet.\n' +
+            'Copy the built loader from the Sqowe Wingman repository into the loader/ directory.\n',
+        );
+      }
       return;
     }
 

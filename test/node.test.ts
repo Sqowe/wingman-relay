@@ -10,8 +10,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { WebSocket } from 'ws';
 import * as net from 'node:net';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { RelayServer } from '../src/node/server.js';
+import { PAGE_FRAME_POLICY, RelayServer } from '../src/node/server.js';
 import {
   RELAY_CLOSE_MACHINE_OFFLINE,
   RELAY_MAX_CT_CHARS,
@@ -163,6 +166,59 @@ describe('the HTTP surface', () => {
     const { base } = await start();
     const response = await fetch(`${base}/nope.js`);
     expect(response.status).toBe(404);
+  });
+
+  describe('with a loader of its own', () => {
+    const made: string[] = [];
+
+    afterEach(() => {
+      for (const dir of made.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+    });
+
+    /** A loader directory holding exactly these files. */
+    function loaderWith(files: Record<string, string>): string {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wingman-relay-loader-'));
+      made.push(dir);
+      for (const [name, content] of Object.entries(files)) {
+        fs.writeFileSync(path.join(dir, name), content);
+      }
+      return dir;
+    }
+
+    it('serves the page at /pair, the same page as at the root', async () => {
+      const page = '<!doctype html><p>the phone page</p>';
+      const { base } = await start({ loaderDir: loaderWith({ 'index.html': page }) });
+      expect(await (await fetch(`${base}/pair`)).text()).toBe(page);
+      expect(await (await fetch(`${base}/`)).text()).toBe(page);
+    });
+
+    it('forbids other sites to frame anything it serves', async () => {
+      const { base } = await start({
+        loaderDir: loaderWith({ 'index.html': '<!doctype html>', 'loader.js': '1' }),
+      });
+      for (const requested of ['/pair', '/', '/loader.js', '/healthz', '/nope.js']) {
+        const response = await fetch(`${base}${requested}`);
+        expect(response.headers.get('content-security-policy'), requested).toBe(
+          "frame-ancestors 'none'",
+        );
+      }
+      expect(PAGE_FRAME_POLICY).toBe("frame-ancestors 'none'");
+    });
+
+    it('says the phone page is not built when the loader is missing', async () => {
+      const { base } = await start({ loaderDir: loaderWith({}) });
+      const response = await fetch(`${base}/pair`);
+      expect(response.status).toBe(404);
+      expect(await response.text()).toContain('has not been built');
+    });
+
+    it('answers a plain 404 for a file the installed loader does not have', async () => {
+      const { base } = await start({ loaderDir: loaderWith({ 'index.html': '<!doctype html>' }) });
+      const response = await fetch(`${base}/favicon.ico`);
+      expect(response.status).toBe(404);
+      const text = await response.text();
+      expect(text).toBe('not found\n');
+    });
   });
 });
 

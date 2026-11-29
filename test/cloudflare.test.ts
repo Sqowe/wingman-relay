@@ -9,12 +9,14 @@
  * This file runs the actual Worker in **workerd**, through Miniflare: a real
  * WebSocket upgrade, a real Durable Object, real messages.
  *
- * ## Why the assets are a fake binding
+ * ## The assets are real, and the Worker runs first
  *
- * Miniflare's own assets feature *replaces* the default entrypoint with the
- * assets proxy, so the Worker would never see the request. The static files
- * are Cloudflare's job anyway; what is the relay's code is the *forwarding*,
- * and that is what this test covers.
+ * The phone's page is served from real static assets — a small folder of its
+ * own, not the repository's `loader/` — routed the way the deployed relay
+ * routes them: `run_worker_first = true` in `wrangler.toml.example` is
+ * `invoke_user_worker_ahead_of_assets` here. Without it, a file that exists
+ * would be served without the Worker running, and the Worker's header would
+ * never reach it.
  */
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -28,6 +30,7 @@ const TOKEN = 'relay-token-for-tests';
 const MACHINE = 'machine-1';
 const DEVICE = 'device-1';
 const BASE = 'https://relay.example';
+const PAGE = '<!doctype html><p>the phone page</p>';
 
 let mf: Miniflare | undefined;
 let workdir = '';
@@ -56,10 +59,23 @@ beforeAll(async () => {
     logLevel: 'silent',
   });
 
+  // The phone's page, as the assets will serve it.
+  const assetsDir = path.join(workdir, 'assets');
+  fs.mkdirSync(assetsDir, { recursive: true });
+  fs.writeFileSync(path.join(assetsDir, 'index.html'), PAGE);
+  fs.writeFileSync(path.join(assetsDir, 'loader.js'), 'void 0;\n');
+
   mf = new Miniflare({
     modules: true,
     scriptPath,
     compatibilityDate: '2026-01-01',
+    assets: {
+      directory: assetsDir,
+      binding: 'ASSETS',
+      // `run_worker_first = true`: the Worker sees every request, files
+      // included, as it does when deployed from wrangler.toml.example.
+      routerConfig: { has_user_worker: true, invoke_user_worker_ahead_of_assets: true },
+    },
     durableObjects: {
       MACHINE_ROOM: { className: 'MachineRoom' },
     },
@@ -149,13 +165,20 @@ async function connectClient(
 }
 
 describe('the Worker in workerd', () => {
-  it('says so when the static assets binding is missing', async () => {
-    // Miniflare replaces the default entrypoint with the assets proxy when
-    // assets are configured, so the Worker would never see the request — the
-    // forwarding itself is covered by the unit test instead.
-    const response = await mf!.dispatchFetch(`${BASE}/pair`);
-    expect(response.status).toBe(500);
-    expect(await response.text()).toContain('ASSETS');
+  it('serves the phone page at /pair, where the pairing link points', async () => {
+    const response = await mf!.dispatchFetch(`${BASE}/pair`, { redirect: 'manual' });
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe(PAGE);
+  });
+
+  it('forbids other sites to frame the page and its files', async () => {
+    for (const requested of ['/', '/pair', '/loader.js', '/nope']) {
+      const response = await mf!.dispatchFetch(`${BASE}${requested}`, { redirect: 'manual' });
+      expect(response.headers.get('content-security-policy'), requested).toBe(
+        "frame-ancestors 'none'",
+      );
+      await response.arrayBuffer();
+    }
   });
 
   it('refuses a request that is not a WebSocket upgrade', async () => {

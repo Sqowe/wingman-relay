@@ -9,9 +9,10 @@ own Node server or on Cloudflare Workers — and is the only piece of infrastruc
 needs.
 
 > Status: **implemented, not yet used by a released extension** — the routing core, both
-> deployment targets, the protocol contract and the self-hosting guide are built; the extension's
-> side of the connection and the phone's loader are still to come. One behaviour suite runs
-> against both targets (215 tests in all).
+> deployment targets, the protocol contract and the self-hosting guide are built, and `loader/`
+> holds the phone's loader, copied in from the extension. The extension's side of the connection
+> is built too but not released, and the manual test on a phone is still to be made. One
+> behaviour suite runs against both targets (224 tests in all).
 > [ARCHITECTURE.md](ARCHITECTURE.md) is the authoritative design source, and
 > [docs/protocol.md](docs/protocol.md) is the **only** full description of the wire contract — the
 > extension's design document points here rather than repeating it. The design that produced the
@@ -84,7 +85,7 @@ needs.
   `NodeNext` resolution.
 - **Tests** — Vitest, one behaviour suite run against both targets; esbuild only to bundle the
   Worker for the workerd test; Miniflare/workerd for the Cloudflare target's integration test.
-- **Gates** — `npm test` (215 tests) and `npm run typecheck` (the Node target *and* the Cloudflare
+- **Gates** — `npm test` (224 tests) and `npm run typecheck` (the Node target *and* the Cloudflare
   target — a change in one is not type-checked by the other).
 - **Secrets** — the relay token comes from the environment (`RELAY_TOKEN`), or from
   `npx wrangler secret put RELAY_TOKEN` on Workers. It never goes into a file, a log line, the

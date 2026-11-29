@@ -31,7 +31,7 @@ npx wrangler deploy
 
 Your relay is at `wss://<your-worker>.workers.dev`. The phone's page is at
 `https://<your-worker>.workers.dev/pair`.
-Two things to know about the free plan:
+Three things to know about the free plan:
 
 - **Durable Object requests.** 100 000 per day. Every twenty *incoming*
   WebSocket messages count as one request; outgoing messages and protocol
@@ -48,6 +48,14 @@ Two things to know about the free plan:
   uses the **WebSocket Hibernation API**: an idle connection costs nothing,
   while an object that stays resident all day would use most of the
   allowance on its own.
+- **Worker requests.** 100 000 per day. Each WebSocket connection counts as
+  one; the messages on it do not. Each file of the phone's page counts too:
+  the example configuration has the Worker handle every request
+  (`run_worker_first = true`), so that the page goes out with the header
+  that keeps other sites from showing it inside their own. Opening the page
+  costs fewer than ten requests. Past the daily limit Cloudflare refuses the
+  page with a 429 — and the connections as well, so the relay is out of
+  service until the next day either way.
 
 The protocol's rules follow from those limits: frames stay under 1 MiB, and
 keep-alive uses WebSocket protocol pings, never application messages.
@@ -109,7 +117,9 @@ relay.example.com {
 ```
 
 The relay also serves the phone's page at `/pair` and answers `/healthz` for a
-container health check.
+container health check. Everything it serves over plain HTTP carries
+`Content-Security-Policy: frame-ancestors 'none'`, so no other site can show
+the page inside its own; a reverse proxy should pass that header on.
 
 ### Behind a proxy, tell the relay who the client is
 
@@ -197,6 +207,7 @@ If the phone cannot connect, the extension's own output channel
 | Push notifications do not arrive | iOS: the page must be a Home Screen web app, and permission needs a tap. Android: the page must be open once to subscribe. |
 | The relay refuses every connection | The token in the extension and the relay do not match. |
 | The log says `closed a connection that did not answer the keep-alive ping` | The peer behind it is gone — a sleeping laptop, a dropped network. The connection is closed on purpose; the client reconnects on its own. |
+| `/pair` says "The phone page has not been built into this relay yet" | The `loader/` directory has lost `index.html`. Install the loader again — see "Copying the loader" below. |
 
 ## Where the loader comes from
 
@@ -205,12 +216,13 @@ worker and the icons — from its `loader/` directory, at `/pair`. Those files
 are built in the **Sqowe Wingman** repository and copied into `loader/` when
 the loader changes, which should be rare.
 
-Until they are copied, the relay serves a placeholder page that says so — the
-relay itself works, the phone simply cannot pair yet.
+The repository carries the built loader, so a relay deployed from it serves
+the phone's page as it is — there is nothing to build. `loader/VERSION` says
+which loader it is and when it was installed.
 
 ### Copying the loader
 
-The copy is a command, not a ritual:
+When the extension's loader changes, install the new one with a command:
 
 ```
 npm run copy:loader
@@ -230,6 +242,11 @@ break the phone's page, and the relay would say nothing about it — and it
 writes `loader/VERSION`, which records what was installed and when. That is
 the first thing to look at when the phone says "update your relay": the
 notice means the loader served here is older than the extension expects.
+
+The running relay picks the new files up only once it is deployed again:
+`npx wrangler deploy` on Cloudflare, `docker compose up -d --build` with
+Docker. A relay started with `npm start` reads the files from disk, so it
+serves the new loader at once.
 
 The copy is rare on purpose: the phone's UI never lags behind, because the
 extension delivers it through the encrypted channel. The loader is the one

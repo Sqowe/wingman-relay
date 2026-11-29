@@ -103,9 +103,32 @@ was published:
   looks at anything else. The lock itself is never taken over
   automatically: that would leave the path free for a second installer,
   and the operator is told how to remove it instead.
+- **The phone's page itself.** `loader/` now holds the built loader from the
+  Sqowe Wingman repository — version 1, recorded in `loader/VERSION` — in
+  place of the placeholder that said it was not built. A relay deployed from
+  the repository serves the page as it is.
+- **The relay forbids framing.** Everything both targets serve over plain
+  HTTP carries `Content-Security-Policy: frame-ancestors 'none'`, so another
+  site cannot show the phone's page inside its own. The page's own policy is
+  a `<meta>` tag, which cannot carry that rule. On Cloudflare the Worker now
+  runs before the assets (`run_worker_first = true` in
+  `wrangler.toml.example`): without it, a file that exists is served without
+  the Worker running, and the header would never reach the page at `/`.
 
 ### Fixed
 
+- **The pairing link did not open on Cloudflare.** The QR code points at
+  `/pair`; the static assets have no file of that name, and the Worker passed
+  the request on unchanged, so the phone got a 404. The Worker now asks the
+  assets for `/`, where they serve `index.html` — not for `/index.html`,
+  which they answer with a redirect.
+- **The Node target said the phone page was not built for any missing
+  file** — a browser's own request for `/favicon.ico`, say. It says so now
+  only when the loader's `index.html` is missing; any other missing file is a
+  plain `not found`.
+- **A test claimed a unit test covered the asset forwarding, and none did.**
+  `serveStatic` has unit tests now, and the workerd test serves real assets,
+  routed the way the deployed relay routes them.
 - **The relay's list of the ops a host may send was missing `pairFrame`.**
   The host does send it — a pairing frame on its way to the phone — and the
   router forwards it; only the list, the contract's own summary of what may

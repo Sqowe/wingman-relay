@@ -279,6 +279,13 @@ the loader copy command keeps nothing in that directory but the loader's own
 files, its `VERSION` record and the repository's `README.md` — every file
 there is a public URL.
 
+Every response on these paths carries
+`Content-Security-Policy: frame-ancestors 'none'`: no other site may show the
+phone's page inside a frame of its own. The page's own security policy is a
+`<meta>` tag in `index.html`, and a `<meta>` tag cannot set that rule. The
+browser enforces both policies, so the header adds the framing rule and
+loosens nothing.
+
 ## Rules a relay must follow
 
 1. **Store nothing.** No transcript, no device list, no logs of message
