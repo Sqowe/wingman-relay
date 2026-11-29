@@ -59,5 +59,6 @@ What it does:
   needs it when the phone says "update your relay" — that notice means the
   loader served here is older than the extension expects.
 
-Until the loader is built, `index.html` is a placeholder that says so. The
-relay itself works; the phone simply cannot pair yet.
+The loader installed here is the one `VERSION` names. If this directory ever
+loses `index.html`, the relay itself keeps routing, but the phone cannot open
+its page or pair; the Node target says so at `/pair`.
