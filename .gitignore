@@ -8,6 +8,11 @@ dist/
 .env.*
 !.env.example
 
+# A deployment's own Wrangler configuration, copied from
+# src/cf/wrangler.toml.example — its settings belong to whoever deploys,
+# not to the repository.
+wrangler.toml
+
 # Test and coverage output
 coverage/
 
