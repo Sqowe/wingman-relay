@@ -40,7 +40,7 @@ import {
   RELAY_PAIR_PATH,
   encodeRelayEnvelope,
   type RelayEnvelope,
-} from '../core/envelope.js';
+} from '@sqowe/remote-protocol/envelope';
 import {
   RelayRouter,
   deviceRefusal,

@@ -86,7 +86,7 @@ import {
   RELAY_REVISION,
   decodeRelayEnvelope,
   type RelayEnvelope,
-} from './envelope.js';
+} from '@sqowe/remote-protocol/envelope';
 
 /**
  * Whether a device may connect, and if not, why.

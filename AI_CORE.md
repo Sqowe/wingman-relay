@@ -2,7 +2,8 @@
 
 # AI rules — Routing Core & Envelope (TypeScript)
 
-Scope: `src/core/**` — the routing core and the wire envelope. Platform-neutral by construction: no
+Scope: `src/core/**` — the routing core, and the rules of the wire envelope it speaks (the
+envelope itself lives in `packages/remote-protocol`). Platform-neutral by construction: no
 Node APIs, no `ws`, no Workers APIs, no filesystem, no I/O. See
 [ARCHITECTURE.md](ARCHITECTURE.md) §4.1 for where this sits; this file is the coding contract.
 Adapter rules live in [AI_NODE_TARGET.md](AI_NODE_TARGET.md) and
@@ -20,21 +21,18 @@ Adapter rules live in [AI_NODE_TARGET.md](AI_NODE_TARGET.md) and
 - Every routing rule lives here, once. If an adapter needs to decide something about rooms,
   devices or pairing channels, that decision belongs in `router.ts` so both targets get it.
 
-## The envelope is a contract, kept by hand
+## The envelope is a contract, kept in one place
 
-- `src/core/envelope.ts` is the **source** of the contract; the extension's `src/shared/remote-envelope.ts`
-  is a **copy** of it. The two repositories cannot import each other — the extension is published to
-  the Marketplace, the relay is cloned from source by whoever deploys it — so the contract is kept in
-  step by hand. `npm run check:envelope` compares the two bodies and fails when they drift apart;
-  the default location of the other copy is `../sqowe-wingman/src/shared/remote-envelope.ts`, and
-  `--path` or `--url` point it elsewhere.
-- When the envelope changes: change it here, copy the body into the extension, and change both in
-  the same commit. A change that touches only one side is a change that breaks the contract.
+- The envelope is `packages/remote-protocol/src/remote-envelope.ts`, in the workspace package
+  `@sqowe/remote-protocol`. The relay imports it through `@sqowe/remote-protocol/envelope`, and
+  nothing else from that package: the core depends on the wire contract and on nothing else. There
+  is no second copy to keep in step, so a change to the envelope is a change on every side at once
+  — and a change that reaches only one side is a change that was not made in the package.
 - Keep every change backward compatible: new ops may be added, existing ops keep their meaning, and
-  no field is ever repurposed. A self-hosted relay lags behind the Marketplace extension by
-  however long its owner takes to update, so the extension must keep working with an older relay.
+  no field is ever repurposed. A self-hosted relay lags behind a host app by however long its
+  owner takes to update, so the app must keep working with an older relay.
 - The envelope version lives in the path (`/ws/v1/…`) — bump it only for a breaking change, and
-  bump it in both repositories together.
+  bump it in the package.
 - Parse strictly. An unknown op or a malformed field is dropped, never half-understood: a partially
   understood frame would put ciphertext on the wire that the other end cannot open.
 - A new op touches four places: the envelope union, `parseRelayEnvelope`, and the op lists
@@ -109,10 +107,10 @@ Adapter rules live in [AI_NODE_TARGET.md](AI_NODE_TARGET.md) and
 
 ## Limits live in one place
 
-- Every limit is a named constant in `src/core/envelope.ts` (`RELAY_MAX_FRAME_BYTES`,
-  `RELAY_MAX_CT_CHARS`, `RELAY_MAX_MESSAGE_BYTES`, `RELAY_MAX_DEVICES`, `RELAY_MAX_ROOMS`,
-  `RELAY_MAX_PAIRS`, `RELAY_MAX_ID_CHARS`). Change the constant; never copy its value into an
-  adapter as a literal.
+- Every limit is a named constant in `packages/remote-protocol/src/remote-envelope.ts`
+  (`RELAY_MAX_FRAME_BYTES`, `RELAY_MAX_CT_CHARS`, `RELAY_MAX_MESSAGE_BYTES`, `RELAY_MAX_DEVICES`,
+  `RELAY_MAX_ROOMS`, `RELAY_MAX_PAIRS`, `RELAY_MAX_ID_CHARS`). Change the constant; never copy its
+  value into an adapter as a literal.
 - The cap is on the **ciphertext** (1 MiB decoded); the wire message is the ciphertext plus its
   base64 plus the envelope around it, and it is checked **before** the message is decoded or parsed
   — an oversized frame must not cost a parse. Both targets enforce the same bound.

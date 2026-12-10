@@ -20,7 +20,7 @@ import {
   RELAY_MAX_CT_CHARS,
   RELAY_MAX_FRAME_BYTES,
   RELAY_MAX_MESSAGE_BYTES,
-} from '../src/core/envelope.js';
+} from '@sqowe/remote-protocol/envelope';
 
 const TOKEN = 'relay-token-for-tests';
 

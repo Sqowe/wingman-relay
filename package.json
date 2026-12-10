@@ -3,22 +3,26 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
   "description": "A self-hosted relay that connects a Sqowe Wingman session to a phone browser",
   "license": "MIT",
   "engines": {
     "node": ">=22.12.0"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.cf.json",
-    "test": "vitest run",
+    "build:packages": "npm run build --workspaces --if-present",
+    "build": "npm run build:packages && tsc -p tsconfig.build.json",
+    "typecheck": "npm run build:packages && npm run typecheck --workspaces --if-present && tsc --noEmit && tsc --noEmit -p tsconfig.cf.json",
+    "test": "npm run build:packages && vitest run && npm run test --workspaces --if-present",
     "test:watch": "vitest",
-    "check:envelope": "tsx scripts/check-envelope.ts",
     "copy:loader": "tsx scripts/copy-loader.ts",
     "start": "node dist/node/index.js",
-    "dev": "tsx src/node/index.ts"
+    "dev": "npm run build:packages && tsx src/node/index.ts"
   },
   "dependencies": {
+    "@sqowe/remote-protocol": "*",
     "ws": "^8.23.0"
   },
   "devDependencies": {

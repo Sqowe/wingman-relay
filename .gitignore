@@ -3,6 +3,13 @@ node_modules/
 dist/
 *.tsbuildinfo
 
+# The subpath stubs the protocol package's build writes beside its dist/ —
+# `envelope/`, `testing/` and, from stage K2, `host/`. They are build output,
+# not source: `src/testing/` is the mock relay's own directory.
+packages/remote-protocol/envelope/
+packages/remote-protocol/testing/
+packages/remote-protocol/host/
+
 # Secrets — the relay token never goes in a file that is committed
 .env
 .env.*

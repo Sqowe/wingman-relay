@@ -354,12 +354,13 @@ channel, so the phone always runs the UI of the installed extension. The
 loader the relay serves is the part that can be old, and it is versioned the
 same way.
 
-## Keeping this in step with the extension
+## Where the envelope lives
 
-The extension's own copy of the envelope is
-`src/shared/remote-envelope.ts` in the **Sqowe Wingman** repository. The two
-repositories cannot import each other — the extension is published to the
-Marketplace, the relay is cloned from source by whoever deploys it — so the
-contract is maintained by hand on both sides.
+The envelope is `remote-envelope.ts` in the **`@sqowe/remote-protocol`** package,
+in `packages/remote-protocol` of this repository. The relay imports it through
+`@sqowe/remote-protocol/envelope`, and a host app imports it from the package
+too — so there is one copy, and a change to it reaches both sides at once.
 
-When the envelope changes, change it in both places in the same commit.
+A host app that has not switched to the package yet may still carry a copy of
+the envelope's body. That copy has to be changed together with the package
+until it goes.

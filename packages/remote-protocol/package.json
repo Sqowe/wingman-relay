@@ -1,0 +1,53 @@
+{
+  "name": "@sqowe/remote-protocol",
+  "version": "0.1.0",
+  "description": "The Sqowe remote protocol: the relay envelope, frame encryption, the handshake, pairing, and the phone's device and pairing clients",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./envelope": {
+      "types": "./dist/remote-envelope.d.ts",
+      "import": "./dist/remote-envelope.js",
+      "default": "./dist/remote-envelope.js"
+    },
+    "./testing": {
+      "types": "./dist/testing/index.d.ts",
+      "import": "./dist/testing/index.js",
+      "default": "./dist/testing/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "envelope",
+    "testing"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc -b tsconfig.json && node scripts/write-subpath-stubs.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.test.json",
+    "test": "vitest run"
+  },
+  "peerDependencies": {
+    "ws": "^8.23.0"
+  },
+  "peerDependenciesMeta": {
+    "ws": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^24",
+    "@types/ws": "^8.18.2",
+    "typescript": "5.5.3",
+    "vitest": "^4.1.11",
+    "ws": "^8.23.0"
+  }
+}

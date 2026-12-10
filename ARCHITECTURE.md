@@ -16,8 +16,8 @@ nothing about what it carries.
 > targets (Node/Docker and Cloudflare Workers/Durable Objects), the protocol contract and the
 > self-hosting guide are built, and `loader/` holds the phone's loader, copied in from the
 > extension. The extension's side of the connection is built too but not released, and the manual
-> test on a phone is still to be made. One behaviour suite runs against both targets (224 tests in
-> all).
+> test on a phone is still to be made. One behaviour suite runs against both targets (208 tests in
+> all); the protocol package in `packages/remote-protocol` has its own 263.
 
 This document does **not** define coding rules — see §8.
 
@@ -60,9 +60,8 @@ traffic. Every Wingman message travels inside the ciphertext.
 ```
 wingman-relay/
 ├── src/
-│   ├── core/          the routing core and the envelope — no platform dependencies
-│   │   ├── router.ts  the routing table and every routing rule
-│   │   └── envelope.ts the wire contract, the ops, the limits
+│   ├── core/          the routing core — no platform dependencies
+│   │   └── router.ts  the routing table and every routing rule
 │   ├── node/          the Node target: HTTP server, ws handshake, token, rate limit
 │   │   ├── server.ts  RelayServer — the target's whole surface
 │   │   └── index.ts   the entry point: env → RelayServer → log line
@@ -74,6 +73,11 @@ wingman-relay/
 │   ├── suite.ts       the shared behaviour
 │   ├── harness.ts     one harness interface, two implementations
 │   └── *.test.ts      the target-specific tests
+├── packages/
+│   └── remote-protocol/  the protocol, published as `@sqowe/remote-protocol`
+│       ├── src/          `remote-envelope.ts` (the wire contract), the crypto, the inner
+│       │                 messages, the handshake, pairing, the phone's clients
+│       └── src/testing/  the mock relay, for a host app's tests
 ├── loader/            the phone page's built files, copied in from the extension repository
 ├── docs/
 │   ├── protocol.md    the whole contract with the extension
@@ -93,10 +97,10 @@ rooms, the devices and the pairing channels. It answers the two admission questi
 device connect, may this pairing session connect — and it decides who a frame goes to. Every rule
 in `docs/protocol.md` about ownership, refusal and presence is implemented here, once.
 
-`src/core/envelope.ts` holds the wire contract: the ops, their fields, the id and ciphertext
-validators, and the limits. It is a hand-maintained copy of the extension's
-`src/shared/remote-envelope.ts` — the two repositories cannot import each other, so the contract is
-kept in step by hand. Coding rules: [AI_CORE.md](AI_CORE.md).
+The wire contract — the ops, their fields, the id and ciphertext validators, and the limits — is
+`remote-envelope.ts` in the workspace package `packages/remote-protocol`, which the relay imports
+through `@sqowe/remote-protocol/envelope`; there is no copy to keep in step. Coding rules:
+[AI_CORE.md](AI_CORE.md).
 
 ### 4.2 Node target
 
@@ -122,10 +126,10 @@ so this target has no keep-alive code of its own, unlike the Node target. Coding
 
 ### 4.4 External contracts
 
-- **The Sqowe Wingman extension** — the other half of the system. The envelope
-  (`src/core/envelope.ts` ↔ the extension's `src/shared/remote-envelope.ts`) is duplicated by hand
-  and changed in both repositories in the same commit. The extension also owns the encrypted
-  channel, the pairing secrets and the phone UI; the relay sees none of it.
+- **The Sqowe Wingman extension** — the other half of the system. It speaks the same envelope,
+  which now lives in `@sqowe/remote-protocol` (`packages/remote-protocol`) and which the relay
+  imports; the extension keeps its own copy until it switches to the package. The extension also
+  owns the encrypted channel, the pairing secrets and the phone UI; the relay sees none of it.
 - **The Cloudflare Workers platform** — Durable Objects, the WebSocket Hibernation API, the
   Durable Object's key-value storage, the static-assets binding, and the 16 KiB attachment limit
   that shapes the state split.
@@ -211,11 +215,11 @@ pairing sessions — and the reason is in [AI_CF_TARGET.md](AI_CF_TARGET.md).
 
 ## 7. Stability Zones
 
-- **✅ Stable** — the envelope contract (`src/core/envelope.ts`, versioned by the path
-  `/ws/v1/…` and, within it, by the revision the relay sends in `welcome`) and the routing rules
-  that encode ownership (one host ↔ one machine, one room ↔ one window, a newer connection of the
-  window taking its room over). The extension copies the envelope verbatim, and a self-hosted relay
-  lags behind the Marketplace extension, so both may only change backward-compatibly and together.
+- **✅ Stable** — the envelope contract (`packages/remote-protocol/src/remote-envelope.ts`,
+  versioned by the path `/ws/v1/…` and, within it, by the revision the relay sends in `welcome`)
+  and the routing rules that encode ownership (one host ↔ one machine, one room ↔ one window, a
+  newer connection of the window taking its room over). A self-hosted relay lags behind the app
+  that talks to it, so the envelope may only change backward-compatibly.
 - **🔄 Semi-stable** — the router's public surface (`register`, `unregister`, `handleMessage`, the
   admission questions, the state snapshot) and the Node target's HTTP surface. Both targets depend
   on them; they may still grow, but a change ripples.
@@ -272,9 +276,9 @@ that touches the wire.
    that outlives a restart. An unpaired device, a wrong token, an oversized frame and a frame for
    a room or pairing channel another window owns are all refused — not degraded, not tolerated.
 
-**The stable contract lives in:** `src/core/envelope.ts` (the ops and the limits) and the
-ownership rules in `src/core/router.ts`. Both are duplicated in, or bound to, the extension
-repository — change them in step.
+**The stable contract lives in:** `packages/remote-protocol/src/remote-envelope.ts` (the ops and
+the limits) and the ownership rules in `src/core/router.ts`. The envelope is shared with every
+host app through the package; the routing rules are the relay's own.
 
 **Run the gates:** `npm test` (the behaviour suite, against both targets) and
 `npm run typecheck` (the Node target *and* the Cloudflare target — a change in one is not

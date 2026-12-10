@@ -7,3 +7,14 @@ test
 coverage
 *.md
 !README.md
+
+# The workspace packages' own build output — a pattern without a slash matches
+# only the path it names, so `dist` above does not reach into `packages/`.
+# The image builds the protocol package itself; a local dist, a stale
+# tsbuildinfo or a generated subpath stub must not travel into the context.
+packages/*/node_modules
+packages/*/dist
+packages/*/tsconfig.tsbuildinfo
+packages/remote-protocol/envelope
+packages/remote-protocol/testing
+packages/remote-protocol/host

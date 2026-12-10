@@ -16,7 +16,7 @@ import {
   RELAY_CLOSE_UNKNOWN_PAIRING,
   RELAY_REVISION,
   type RelayEnvelope,
-} from '../src/core/envelope.js';
+} from '@sqowe/remote-protocol/envelope';
 import type { RelayHarness, TestPeer } from './harness.js';
 
 const MACHINE = 'machine-1';

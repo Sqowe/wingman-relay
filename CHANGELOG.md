@@ -6,6 +6,27 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed — the Sqowe remote kit, stage K1
+
+The envelope and the protocol now live in a workspace package, so that a
+second app can use the relay without a third hand-kept copy:
+
+- **The envelope moved.** `src/core/envelope.ts` is now
+  `packages/remote-protocol/src/remote-envelope.ts`, in the package
+  `@sqowe/remote-protocol`; the relay imports it through
+  `@sqowe/remote-protocol/envelope`, and nothing else from that package.
+- **There is no copy to keep in step any more**, so `npm run check:envelope`,
+  its script and its 16 tests are gone. The relay's own suite is 208 tests.
+- **The protocol moved in with it** — frame encryption, the inner messages, the
+  handshake, pairing, messages in parts, the UI container, the phone's device
+  and pairing clients, the pairing link, `json-size` and `loader-api` — with
+  the tests they came with: 263 in the package, 53 of them the mock relay's.
+- **The mock relay moved too** (`@sqowe/remote-protocol/testing`): two of the
+  protocol's test files run against it.
+- `npm test`, `npm run typecheck` and `npm run build` build the packages first;
+  `npm test` then runs the relay's suite and each package's own.
+- The Docker image builds the package and ships its `dist`.
+
 ### Changed — revision 1 of the `v1` contract
 
 From an audit of the relay against the extension's design, before anything

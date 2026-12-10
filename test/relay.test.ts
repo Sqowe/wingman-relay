@@ -28,7 +28,7 @@ import {
   encodeRelayEnvelope,
   isFrameWithinLimit,
   parseRelayEnvelope,
-} from '../src/core/envelope.js';
+} from '@sqowe/remote-protocol/envelope';
 
 runRelaySuite('Node target', createNodeHarness);
 runRelaySuite('Cloudflare target', createCloudflareHarness);

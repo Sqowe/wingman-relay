@@ -22,7 +22,7 @@ import {
   RELAY_CLOSE_UNKNOWN_PAIRING,
   decodeRelayEnvelope,
   type RelayEnvelope,
-} from '../src/core/envelope.js';
+} from '@sqowe/remote-protocol/envelope';
 
 const MACHINE = 'machine-1';
 const TOKEN = 'relay-token-for-tests';

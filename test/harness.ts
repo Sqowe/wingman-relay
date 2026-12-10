@@ -14,7 +14,7 @@ import { WebSocket } from 'ws';
 import { RelayServer } from '../src/node/server.js';
 import { MachineRoomCore, type RoomContext } from '../src/cf/room.js';
 import type { SessionSocket, SessionStorage } from '../src/cf/session.js';
-import { decodeRelayEnvelope, type RelayEnvelope } from '../src/core/envelope.js';
+import { decodeRelayEnvelope, type RelayEnvelope } from '@sqowe/remote-protocol/envelope';
 
 /** A connected peer, seen by the tests. */
 export interface TestPeer {

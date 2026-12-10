@@ -14,9 +14,9 @@ import {
   RELAY_MAX_PAIRS,
   RELAY_MAX_ROOMS,
   RELAY_REVISION,
-} from '../src/core/envelope.js';
+} from '@sqowe/remote-protocol/envelope';
 import { RelayRouter, type RelayPeer } from '../src/core/router.js';
-import { encodeRelayEnvelope, type RelayEnvelope } from '../src/core/envelope.js';
+import { encodeRelayEnvelope, type RelayEnvelope } from '@sqowe/remote-protocol/envelope';
 
 /** A peer that records what it was sent. */
 class TestPeer implements RelayPeer {

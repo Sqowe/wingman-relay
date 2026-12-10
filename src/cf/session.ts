@@ -38,7 +38,7 @@ import {
   RELAY_MAX_MESSAGE_BYTES,
   encodeRelayEnvelope,
   type RelayEnvelope,
-} from '../core/envelope.js';
+} from '@sqowe/remote-protocol/envelope';
 import {
   RelayRouter,
   type DeviceAdmission,

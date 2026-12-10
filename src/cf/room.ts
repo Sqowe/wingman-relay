@@ -40,7 +40,7 @@ import {
   RELAY_DEVICE_PATH,
   RELAY_HOST_PATH,
   RELAY_PAIR_PATH,
-} from '../core/envelope.js';
+} from '@sqowe/remote-protocol/envelope';
 import { deviceRefusal, pairRefusal } from '../core/router.js';
 import { MachineSession, type SessionSocket, type SessionStorage } from './session.js';
 

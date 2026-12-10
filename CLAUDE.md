@@ -12,7 +12,8 @@ needs.
 > deployment targets, the protocol contract and the self-hosting guide are built, and `loader/`
 > holds the phone's loader, copied in from the extension. The extension's side of the connection
 > is built too but not released, and the manual test on a phone is still to be made. One
-> behaviour suite runs against both targets (224 tests in all).
+> behaviour suite runs against both targets (208 tests in all); the protocol package in
+> `packages/remote-protocol` has its own 263.
 > [ARCHITECTURE.md](ARCHITECTURE.md) is the authoritative design source, and
 > [docs/protocol.md](docs/protocol.md) is the **only** full description of the wire contract — the
 > extension's design document points here rather than repeating it. The design that produced the
@@ -34,7 +35,7 @@ needs.
 
 | File | Scope |
 | --- | --- |
-| [AI_CORE.md](AI_CORE.md) | Routing core and envelope (`src/core/**`, TypeScript): platform neutrality, the wire contract kept in step with the extension, the routing rules, the limits. |
+| [AI_CORE.md](AI_CORE.md) | Routing core and envelope (`src/core/**`, TypeScript): platform neutrality, the wire contract it imports from the protocol package, the routing rules, the limits. |
 | [AI_NODE_TARGET.md](AI_NODE_TARGET.md) | Node target (`src/node/**`, `Dockerfile`, `docker-compose.yml`, TypeScript / Node + `ws`): refusing before the upgrade, the rate limit, serving the phone's page, secrets and the image. |
 | [AI_CF_TARGET.md](AI_CF_TARGET.md) | Cloudflare Workers target (`src/cf/**`, TypeScript / Workers + Durable Objects): the machine id, hibernation and the storage/attachment split, socket identity, persistence. |
 | [AI_TESTS.md](AI_TESTS.md) | The behaviour suite (`test/**`, TypeScript / Vitest): one suite against both targets, the harnesses, the workerd test. |
@@ -53,8 +54,8 @@ needs.
 - **Never weaken a refusal or a limit to make a check pass.** The relay's whole value is that it
   stores nothing and refuses what it must — an unpaired device, a wrong token, an oversized frame, a
   frame for a room another window owns. Never loosen a limit, skip a refusal, or special-case a
-  test to turn a red check green; fix the code or surface the honest failure. The envelope is kept
-  in step with the extension's copy **by hand**: change both in the same commit, never one.
+  test to turn a red check green; fix the code or surface the honest failure. The envelope has one
+  home, `packages/remote-protocol`, which the relay imports — there is no copy to keep in step.
 - **Verify against the Cloudflare Workers runtime, don't assume.** Before designing or changing
   anything that touches the Workers platform — the Durable Object's storage and hibernation API,
   the `WebSocketPair` upgrade, `ctx.acceptWebSocket`, the 16 KiB attachment limit, Miniflare's
@@ -73,19 +74,22 @@ needs.
   the upgrade at all, and the Node target binds the host to it at the upgrade too (falling back to
   the first `open` only when the query is absent); and a refused phone is a connection that opens
   and is closed with a code, not a failed upgrade. This repository
-  has no semantic index — grep `src/core/router.ts` for the routing rules, `src/core/envelope.ts`
-  for the ops and the limits, and read `docs/protocol.md` before describing how the relay
-  behaves. Cite `file:line` so the claim is checkable. Having built the thing in this same
-  session is **not** verification — that memory is exactly what drifts.
+  has no semantic index — grep `src/core/router.ts` for the routing rules,
+  `packages/remote-protocol/src/remote-envelope.ts` for the ops and the limits, and read
+  `docs/protocol.md` before describing how the relay behaves. Cite `file:line` so the claim is
+  checkable. Having built the thing in this same session is **not** verification — that memory is
+  exactly what drifts.
 - **Stop and ask** if anything is unclear or contradictory.
 
 ## Tooling
 
 - **Runtime** — Node ≥ 22.12 and npm; TypeScript 5.5 with `strict`, ESM (`"type": "module"`) and
   `NodeNext` resolution.
-- **Tests** — Vitest, one behaviour suite run against both targets; esbuild only to bundle the
-  Worker for the workerd test; Miniflare/workerd for the Cloudflare target's integration test.
-- **Gates** — `npm test` (224 tests) and `npm run typecheck` (the Node target *and* the Cloudflare
+- **Tests** — Vitest, one behaviour suite run against both targets and one suite per package;
+  esbuild only to bundle the Worker for the workerd test; Miniflare/workerd for the Cloudflare
+  target's integration test.
+- **Gates** — `npm test` (the relay's 208 tests and the protocol package's 263) and
+  `npm run typecheck` (the packages, the Node target *and* the Cloudflare
   target — a change in one is not type-checked by the other).
 - **Secrets** — the relay token comes from the environment (`RELAY_TOKEN`), or from
   `npx wrangler secret put RELAY_TOKEN` on Workers. It never goes into a file, a log line, the

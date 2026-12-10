@@ -70,9 +70,10 @@ WebSocket, and the Durable Object's session in memory.
 ## Layout
 
 ```
-src/core/     the routing core and the envelope — no platform dependencies
+src/core/     the routing core — no platform dependencies
 src/node/     the Node target: an HTTP server, a WebSocket handshake, a token
 src/cf/       the Cloudflare target: a Worker and a Durable Object per machine
+packages/     the protocol, `@sqowe/remote-protocol` — the envelope lives here
 test/         one behaviour suite, run against both targets
 loader/       where the phone page's built files are copied
 docs/         the protocol contract and the self-hosting guide

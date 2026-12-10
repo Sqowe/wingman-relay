@@ -1,10 +1,10 @@
 /**
- * The outer envelope — the only contract between the relay and the extension.
+ * The outer envelope — the only contract between a relay and a host app.
  *
- * A relay is a dumb pipe. It routes encrypted frames between a VS Code window
- * (the host) and one or more phones, stores nothing, and understands nothing
- * about what it carries: every Wingman message travels inside the ciphertext
- * of a `frame` envelope, and the relay cannot read it.
+ * A relay is a dumb pipe. It routes encrypted frames between a host app on a
+ * computer (the host) and one or more phones, stores nothing, and understands
+ * nothing about what it carries: every message of the app travels inside the
+ * ciphertext of a `frame` envelope, and the relay cannot read it.
  *
  * What the relay *does* learn is the machine id, the room ids, the device
  * ids, and the timing and size of the traffic. That is the whole of it.
@@ -19,24 +19,20 @@
  *   connection is, and tags the frame with that id when it forwards to the
  *   host.
  *
- * ## This file is the source; the extension holds the copy
+ * ## This file is the original
  *
- * The extension's `src/shared/remote-envelope.ts` is a **copy** of this file.
- * The two repositories cannot import each other — the extension is published
- * to the Marketplace, the relay is cloned from source by whoever deploys it
- * — so the contract is kept in step by hand.
+ * The envelope lives in `@sqowe/remote-protocol`, and the relay and every
+ * host app import it from there — the relay through
+ * `@sqowe/remote-protocol/envelope`. There is no second copy to keep in step,
+ * so a change here is a change on every side at once.
  *
- * `npm run check:envelope` compares the two and fails when their bodies
- * drift apart. When the envelope changes: change it here, copy the body into
- * the extension, and change both in the same commit.
+ * Keep every change backward compatible: a self-hosted relay lags behind a
+ * host app by however long its owner takes to update it, and the app must
+ * keep working with an older relay (saying "update your relay" rather than
+ * failing obscurely). The envelope version lives in the path (`/ws/v1/…`).
  *
- * Keep every change backward compatible: a self-hosted relay lags behind the
- * extension by however long its owner takes to update, and the extension
- * must keep working with an older relay (saying "update your relay" rather
- * than failing obscurely). The envelope version lives in the path
- * (`/ws/v1/…`).
- *
- * See `docs/protocol.md`.
+ * The whole contract is described in `docs/protocol.md` of the relay's
+ * repository.
  */
 
 /** Version of the envelope contract. */
@@ -102,7 +98,7 @@ export const RELAY_MAX_ID_CHARS = 128;
  *
  * The path says which envelope a relay speaks; the revision says which
  * *additions* to it the relay has. A relay greets every host with a
- * `welcome` that carries it, so the extension can tell an older relay apart
+ * `welcome` that carries it, so a host app can tell an older relay apart
  * and say "update your relay" rather than fail obscurely. A relay that sends
  * no `welcome` predates the greeting: it is revision 0.
  *
