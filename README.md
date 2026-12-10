@@ -65,7 +65,8 @@ table, is in [docs/self-hosting.md](docs/self-hosting.md).
 
 Both sit on the same routing core in `src/core/router.ts`, and the behaviour
 suite in `test/suite.ts` runs against **both** — the Node server over a real
-WebSocket, and the Durable Object's session in memory.
+WebSocket, and the Durable Object's session in memory — and against the mock
+relay host apps test with.
 
 ## Layout
 
@@ -73,8 +74,8 @@ WebSocket, and the Durable Object's session in memory.
 src/core/     the routing core — no platform dependencies
 src/node/     the Node target: an HTTP server, a WebSocket handshake, a token
 src/cf/       the Cloudflare target: a Worker and a Durable Object per machine
-packages/     the protocol, `@sqowe/remote-protocol` — the envelope lives here
-test/         one behaviour suite, run against both targets
+packages/     `@sqowe/remote-protocol` — the envelope, the protocol, the host side, the mock relay
+test/         one behaviour suite, run against both targets and the mock relay
 loader/       where the phone page's built files are copied
 docs/         the protocol contract and the self-hosting guide
 ```

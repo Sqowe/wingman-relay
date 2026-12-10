@@ -24,6 +24,7 @@ const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 /** The subpaths that need a directory of their own, and what each re-exports. */
 const SUBPATHS = [
   { dir: 'envelope', target: '../dist/remote-envelope.js' },
+  { dir: 'host', target: '../dist/host/index.js' },
   { dir: 'testing', target: '../dist/testing/index.js' },
 ];
 

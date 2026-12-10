@@ -16,8 +16,9 @@ nothing about what it carries.
 > targets (Node/Docker and Cloudflare Workers/Durable Objects), the protocol contract and the
 > self-hosting guide are built, and `loader/` holds the phone's loader, copied in from the
 > extension. The extension's side of the connection is built too but not released, and the manual
-> test on a phone is still to be made. One behaviour suite runs against both targets (208 tests in
-> all); the protocol package in `packages/remote-protocol` has its own 263.
+> test on a phone is still to be made. One behaviour suite runs against both targets and against
+> the mock relay (235 tests in all); the protocol package in `packages/remote-protocol` — the
+> protocol, the host side and the test tools — has its own 586.
 
 This document does **not** define coding rules — see §8.
 
@@ -69,15 +70,16 @@ wingman-relay/
 │       ├── worker.ts  the Worker (TLS, dispatch) and the Durable Object wrapper
 │       ├── room.ts    MachineRoomCore — the Durable Object's decisions, no Workers types
 │       └── session.ts MachineSession — routing + hibernation persistence
-├── test/              one behaviour suite, run against both targets
+├── test/              one behaviour suite, run against both targets and the mock relay
 │   ├── suite.ts       the shared behaviour
-│   ├── harness.ts     one harness interface, two implementations
+│   ├── harness.ts     one harness interface, three implementations
 │   └── *.test.ts      the target-specific tests
 ├── packages/
-│   └── remote-protocol/  the protocol, published as `@sqowe/remote-protocol`
-│       ├── src/          `remote-envelope.ts` (the wire contract), the crypto, the inner
-│       │                 messages, the handshake, pairing, the phone's clients
-│       └── src/testing/  the mock relay, for a host app's tests
+│   └── remote-protocol/  published as `@sqowe/remote-protocol`
+│       ├── src/          entry "." — `remote-envelope.ts` (the wire contract), the crypto, the
+│       │                 inner messages, the handshake, pairing, the phone's clients
+│       ├── src/host/     entry "./host" — the host side a host app runs on the computer
+│       └── src/testing/  entry "./testing" — the mock relay, for a host app's tests
 ├── loader/            the phone page's built files, copied in from the extension repository
 ├── docs/
 │   ├── protocol.md    the whole contract with the extension
@@ -128,8 +130,9 @@ so this target has no keep-alive code of its own, unlike the Node target. Coding
 
 - **The Sqowe Wingman extension** — the other half of the system. It speaks the same envelope,
   which now lives in `@sqowe/remote-protocol` (`packages/remote-protocol`) and which the relay
-  imports; the extension keeps its own copy until it switches to the package. The extension also
-  owns the encrypted channel, the pairing secrets and the phone UI; the relay sees none of it.
+  imports; the extension keeps its own copies until it switches to the package. The package also
+  holds the encrypted channel, pairing and the host side, but the relay imports none of it: it
+  sees only the envelope.
 - **The Cloudflare Workers platform** — Durable Objects, the WebSocket Hibernation API, the
   Durable Object's key-value storage, the static-assets binding, and the 16 KiB attachment limit
   that shapes the state split.
@@ -251,6 +254,8 @@ All AI coders MUST:
 - [AI_CF_TARGET.md](AI_CF_TARGET.md) — Cloudflare Workers target (TypeScript / Workers +
   Durable Objects): `src/cf/**`.
 - [AI_TESTS.md](AI_TESTS.md) — the behaviour suite (TypeScript / Vitest): `test/**`.
+- [AI_REMOTE_PROTOCOL.md](AI_REMOTE_PROTOCOL.md) — the protocol package (TypeScript):
+  `packages/remote-protocol/**`.
 
 ### Rule precedence (highest → lowest)
 

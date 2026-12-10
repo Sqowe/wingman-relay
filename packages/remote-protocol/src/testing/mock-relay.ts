@@ -59,6 +59,14 @@
  *
  * The contract itself is `docs/protocol.md` in the relay repository.
  *
+ * ## How it is kept honest
+ *
+ * The relay's own behaviour suite (`test/suite.ts` in the relay repository)
+ * runs against this mock as it runs against the relay's two targets. A rule
+ * the mock gets wrong — or a rule the relay gains and the mock lacks — fails
+ * there, in the relay's `npm test`, rather than in an app whose tests passed
+ * against a weaker relay than the one it meets.
+ *
  * ## What it deliberately does not do
  *
  * It stores nothing. It learns machine, room and device ids, and the size and

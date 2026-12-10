@@ -6,6 +6,42 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added — the Sqowe remote kit, stage K2
+
+The host side — what a host app on the computer needs, whatever the app is —
+moved in from the extension, as `@sqowe/remote-protocol/host`:
+
+- **The modules:** the relay connection (`relay-client`, `remote-session`, and
+  `relay-url` — the three URL helpers of the extension's `settings.ts`), the
+  per-phone session (`device-session`), the device list and its lock
+  (`device-store`, `store-lock`), the machine id, pairing (`pairing`, `qr`),
+  the UI bundle (`ui-bundle`) and Web Push (`push-store`, `push-subscription`,
+  `push-sender`, `push-policy`, `push-notifier`). They are moved, not rewritten,
+  with the tests they came with: 16 files and 315 tests, 19 of them the URL
+  tests of the extension's `settings.test.ts`. 5 new tests cover the seams.
+- **The app's parts come in as options**, where the extension had them written
+  in: the words of a push notice and the VAPID subject to fall back on
+  (`PushWording`), which host messages are question cards
+  (`QuestionCardClassifier`), the app's name in the phone's notices
+  (`appName`), and the pairing card as the kit's own type (`PairingCard`)
+  instead of the extension's webview message. The secrets interface takes any
+  promise-like store; VS Code's `SecretStorage` still fits it. The VS Code
+  context key stays with the extension. The secret-key names and the
+  key-derivation labels are kept: renaming them would break every pairing.
+- **`ws`, `web-push` and `qrcode` are optional peer dependencies**, needed only
+  by `./host` and `./testing`. The main entry imports none of them. It is
+  compiled without Node's types, and a new test (3 cases) fails on any import
+  that is not one of its own modules.
+- **`@sqowe/remote-protocol/testing` exports `testPhoneSockets`**, so an app's
+  tests can play the phone with its real code.
+- **The mock relay is held to the relay's behaviour suite.**
+  `test/relay.test.ts` runs the suite against it as against both targets: 27
+  more tests, 235 in the relay's suite. The package has 586.
+- The package builds as two TypeScript projects, the main entry without Node's
+  types and the host side and test tools with them. Its build info lives beside
+  the package, outside the published `dist/`.
+- New: `AI_REMOTE_PROTOCOL.md`, the package's coding rules.
+
 ### Changed — the Sqowe remote kit, stage K1
 
 The envelope and the protocol now live in a workspace package, so that a

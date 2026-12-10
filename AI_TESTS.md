@@ -7,12 +7,16 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) §5 for the behaviour being tested; this 
 contract. The rules for the code under test live in [AI_CORE.md](AI_CORE.md),
 [AI_NODE_TARGET.md](AI_NODE_TARGET.md) and [AI_CF_TARGET.md](AI_CF_TARGET.md).
 
-## One suite, two targets
+## One suite, two targets — and the mock relay
 
 - `test/suite.ts` holds the behaviour **both** targets must show, and it is run twice — against
   the Node server over a real WebSocket, and against the Durable Object's session in memory. A new
   behaviour goes here, not into a target-specific file, so the two adapters stay held to the same
   contract.
+- It is run a **third** time, against the mock relay of `@sqowe/remote-protocol/testing`
+  (`createMockRelayHarness`). Host apps test against that mock, and it claims the real relay's
+  rules; this run is what keeps the claim true. A new behaviour in the suite that the mock fails is
+  a gap in the mock: fix the mock in the same change, never skip the third run.
 - A rule that only means something for one target — the Node HTTP surface, the rate limit, the
   keep-alive, the frame size boundary, the hibernation wake, the refusal of another machine — goes
   into that target's own file (`test/node.test.ts`, `test/room.test.ts`, `test/cloudflare.test.ts`),
@@ -24,9 +28,9 @@ contract. The rules for the code under test live in [AI_CORE.md](AI_CORE.md),
 
 ## The harnesses
 
-- `test/harness.ts` exposes **one** `RelayHarness` interface for both targets: `connectHost`,
-  `connectDevice`, `connectPair`, `close`, and an optional `simulateWake`. A test written against
-  the interface runs against both targets — keep it that way.
+- `test/harness.ts` exposes **one** `RelayHarness` interface for both targets and the mock relay:
+  `connectHost`, `connectDevice`, `connectPair`, `close`, and an optional `simulateWake`. A test
+  written against the interface runs against all three — keep it that way.
 - The Cloudflare harness drives the **real** `MachineRoomCore` over a fake Durable Object context,
   not the routing core directly: that is what covers the dispatch, the socket identity and the
   restore-before-admission behaviour, which is where the interesting failures live.

@@ -14,7 +14,7 @@ coverage
 # tsbuildinfo or a generated subpath stub must not travel into the context.
 packages/*/node_modules
 packages/*/dist
-packages/*/tsconfig.tsbuildinfo
+packages/*/*.tsbuildinfo
 packages/remote-protocol/envelope
 packages/remote-protocol/testing
 packages/remote-protocol/host

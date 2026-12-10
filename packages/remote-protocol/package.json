@@ -1,7 +1,7 @@
 {
   "name": "@sqowe/remote-protocol",
   "version": "0.1.0",
-  "description": "The Sqowe remote protocol: the relay envelope, frame encryption, the handshake, pairing, and the phone's device and pairing clients",
+  "description": "The Sqowe remote protocol: the relay envelope, frame encryption, the handshake, pairing, the phone's clients, and the host side a host app runs on the computer",
   "license": "MIT",
   "type": "module",
   "main": "./dist/index.js",
@@ -17,6 +17,11 @@
       "import": "./dist/remote-envelope.js",
       "default": "./dist/remote-envelope.js"
     },
+    "./host": {
+      "types": "./dist/host/index.d.ts",
+      "import": "./dist/host/index.js",
+      "default": "./dist/host/index.js"
+    },
     "./testing": {
       "types": "./dist/testing/index.d.ts",
       "import": "./dist/testing/index.js",
@@ -27,6 +32,7 @@
   "files": [
     "dist",
     "envelope",
+    "host",
     "testing"
   ],
   "sideEffects": false,
@@ -36,18 +42,32 @@
     "test": "vitest run"
   },
   "peerDependencies": {
+    "qrcode": "^1.5.4",
+    "web-push": "^3.6.7",
     "ws": "^8.23.0"
   },
   "peerDependenciesMeta": {
+    "qrcode": {
+      "optional": true
+    },
+    "web-push": {
+      "optional": true
+    },
     "ws": {
       "optional": true
     }
   },
   "devDependencies": {
     "@types/node": "^24",
+    "@types/qrcode": "1.5.6",
+    "@types/web-push": "3.6.4",
     "@types/ws": "^8.18.2",
+    "esbuild": "^0.27.0",
+    "jsqr": "1.4.0",
+    "qrcode": "1.5.4",
     "typescript": "5.5.3",
     "vitest": "^4.1.11",
+    "web-push": "3.6.7",
     "ws": "^8.23.0"
   }
 }

@@ -3,14 +3,16 @@
  *
  * The behaviour suite runs against both targets — the Node server over a real
  * WebSocket, and the Cloudflare Durable Object's session in memory — so the
- * two adapters are held to the same contract.
+ * two adapters are held to the same contract. It runs a third time against
+ * the mock relay of `@sqowe/remote-protocol/testing`, the test double host
+ * apps test against, so that it cannot drift from the relay it stands in for.
  *
- * See `test/suite.ts` for the suite and `test/harness.ts` for the two
+ * See `test/suite.ts` for the suite and `test/harness.ts` for the
  * harnesses.
  */
 
 import { describe, expect, it } from 'vitest';
-import { createCloudflareHarness, createNodeHarness } from './harness.js';
+import { createCloudflareHarness, createMockRelayHarness, createNodeHarness } from './harness.js';
 import { runRelaySuite } from './suite.js';
 import {
   RELAY_DEVICE_OPS,
@@ -32,6 +34,7 @@ import {
 
 runRelaySuite('Node target', createNodeHarness);
 runRelaySuite('Cloudflare target', createCloudflareHarness);
+runRelaySuite('mock relay', createMockRelayHarness);
 
 describe('envelope', () => {
   it('lists every op each side may send', () => {

@@ -1,13 +1,18 @@
 /**
- * The test harnesses for the relay's two targets.
+ * The test harnesses for the relay's two targets — and for the mock relay.
  *
- * Both expose the same interface, so one suite can be run against either —
- * see `test/suite.ts`.
+ * All three expose the same interface, so one suite can be run against each
+ * — see `test/suite.ts`.
  *
  * The Cloudflare harness drives the **real** {@link MachineRoomCore} over a
  * fake Durable Object context, not the routing core directly: that way the
  * suite covers the dispatch, the socket identity and the restore-before-
  * admission behaviour, which is where the interesting failures live.
+ *
+ * The mock relay is the test double a host app's own tests run against
+ * (`@sqowe/remote-protocol/testing`). It claims to enforce the real relay's
+ * rules, so it is held to the same suite: a host tested against it is tested
+ * against the relay it will meet.
  */
 
 import { WebSocket } from 'ws';
@@ -15,6 +20,7 @@ import { RelayServer } from '../src/node/server.js';
 import { MachineRoomCore, type RoomContext } from '../src/cf/room.js';
 import type { SessionSocket, SessionStorage } from '../src/cf/session.js';
 import { decodeRelayEnvelope, type RelayEnvelope } from '@sqowe/remote-protocol/envelope';
+import { MockRelay } from '@sqowe/remote-protocol/testing';
 
 /** A connected peer, seen by the tests. */
 export interface TestPeer {
@@ -237,37 +243,68 @@ class FakePeer implements TestPeer {
  */
 export const FAKE_REFUSAL_STATUS = 499;
 
+/** Connect a `ws` socket as a peer, and wait for it to open. */
+function connectSocket(url: string, headers?: Record<string, string>): Promise<TestPeer> {
+  return new Promise((resolve, reject) => {
+    const socket = new WebSocket(url, headers ? { headers } : undefined);
+    const peer = new SocketPeer(socket);
+    socket.once('open', () => resolve(peer));
+    socket.once('error', reject);
+  });
+}
+
 /** The Node target. */
 export async function createNodeHarness(): Promise<RelayHarness> {
   const token = 'relay-token-for-tests';
   const server = await RelayServer.start({ port: 0, host: '127.0.0.1', token, rateLimit: 0 });
   const base = `ws://127.0.0.1:${server.port}`;
 
-  const connect = (url: string, headers?: Record<string, string>): Promise<TestPeer> =>
-    new Promise((resolve, reject) => {
-      const socket = new WebSocket(url, headers ? { headers } : undefined);
-      const peer = new SocketPeer(socket);
-      socket.once('open', () => resolve(peer));
-      socket.once('error', reject);
-    });
-
   return {
     token,
     async connectHost(hostToken = token) {
-      return connect(`${base}/ws/v1/host`, { Authorization: `Bearer ${hostToken}` });
+      return connectSocket(`${base}/ws/v1/host`, { Authorization: `Bearer ${hostToken}` });
     },
     async connectDevice(machine, device) {
-      return connect(
+      return connectSocket(
         `${base}/ws/v1/device?machine=${encodeURIComponent(machine)}&device=${encodeURIComponent(device)}`,
       );
     },
     async connectPair(machine, pairId) {
-      return connect(
+      return connectSocket(
         `${base}/ws/v1/pair?machine=${encodeURIComponent(machine)}&pair=${encodeURIComponent(pairId)}`,
       );
     },
     async close() {
       await server.stop();
+    },
+  };
+}
+
+/**
+ * The mock relay — the test double of `@sqowe/remote-protocol/testing`.
+ *
+ * It is driven exactly as the Node target is: over a real WebSocket, with
+ * the same paths and the same token, and a host that names no machine in
+ * its query, so that the suite's first `open` binds it.
+ */
+export async function createMockRelayHarness(): Promise<RelayHarness> {
+  const token = 'relay-token-for-tests';
+  const relay = await MockRelay.start({ token });
+  const base = relay.baseUrl;
+
+  return {
+    token,
+    async connectHost(hostToken = token) {
+      return connectSocket(`${base}/ws/v1/host`, { Authorization: `Bearer ${hostToken}` });
+    },
+    async connectDevice(machine, device) {
+      return connectSocket(relay.deviceUrl(machine, device));
+    },
+    async connectPair(machine, pairId) {
+      return connectSocket(relay.pairUrl(machine, pairId));
+    },
+    async close() {
+      await relay.stop();
     },
   };
 }
