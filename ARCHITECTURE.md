@@ -14,11 +14,11 @@ nothing about what it carries.
 
 > Status: **implemented, not yet used by a released extension** — the routing core, both deployment
 > targets (Node/Docker and Cloudflare Workers/Durable Objects), the protocol contract and the
-> self-hosting guide are built, and `loader/` holds the phone's loader, copied in from the
-> extension. The extension's side of the connection is built too but not released, and the manual
-> test on a phone is still to be made. One behaviour suite runs against both targets and against
-> the mock relay (235 tests in all); the protocol package in `packages/remote-protocol` — the
-> protocol, the host side and the test tools — has its own 586.
+> self-hosting guide are built, and `loader/` holds the phone's loader, built here from
+> `packages/loader`. The extension's side of the connection is built too but not released, and the
+> manual test on a phone is still to be made. One behaviour suite runs against both targets and
+> against the mock relay (238 tests in all); the protocol package in `packages/remote-protocol` —
+> the protocol, the host side and the test tools — has its own 623.
 
 This document does **not** define coding rules — see §8.
 
@@ -258,6 +258,8 @@ All AI coders MUST:
 - [AI_TESTS.md](AI_TESTS.md) — the behaviour suite (TypeScript / Vitest): `test/**`.
 - [AI_REMOTE_PROTOCOL.md](AI_REMOTE_PROTOCOL.md) — the protocol package (TypeScript):
   `packages/remote-protocol/**`.
+- [AI_LOADER.md](AI_LOADER.md) — the loader package (TypeScript): `packages/loader/**` and the
+  built `loader/`.
 
 ### Rule precedence (highest → lowest)
 

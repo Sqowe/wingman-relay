@@ -10,11 +10,11 @@ needs.
 
 > Status: **implemented, not yet used by a released extension** — the routing core, both
 > deployment targets, the protocol contract and the self-hosting guide are built, and `loader/`
-> holds the phone's loader, copied in from the extension. The extension's side of the connection
-> is built too but not released, and the manual test on a phone is still to be made. One
-> behaviour suite runs against both targets and against the mock relay (235 tests in all); the
-> protocol package in `packages/remote-protocol` — the protocol, the host side and the test tools
-> — has its own 586.
+> holds the phone's loader, built here from `packages/loader`. The extension's side of the
+> connection is built too but not released, and the manual test on a phone is still to be made.
+> One behaviour suite runs against both targets and against the mock relay (238 tests in all);
+> the protocol package in `packages/remote-protocol` — the protocol, the host side and the test
+> tools — has its own 623.
 > [ARCHITECTURE.md](ARCHITECTURE.md) is the authoritative design source, and
 > [docs/protocol.md](docs/protocol.md) is the **only** full description of the wire contract — the
 > extension's design document points here rather than repeating it. The design that produced the
@@ -41,6 +41,7 @@ needs.
 | [AI_CF_TARGET.md](AI_CF_TARGET.md) | Cloudflare Workers target (`src/cf/**`, TypeScript / Workers + Durable Objects): the machine id, hibernation and the storage/attachment split, socket identity, persistence. |
 | [AI_TESTS.md](AI_TESTS.md) | The behaviour suite (`test/**`, TypeScript / Vitest): one suite against both targets and the mock relay, the harnesses, the workerd test. |
 | [AI_REMOTE_PROTOCOL.md](AI_REMOTE_PROTOCOL.md) | The protocol package (`packages/remote-protocol/**`, TypeScript, published as `@sqowe/remote-protocol`): its three entries and what each may import, the seams an app fills, moving code in from an app. |
+| [AI_LOADER.md](AI_LOADER.md) | The loader package (`packages/loader/**` and the built `loader/`, TypeScript): what the page may import, the build and the install, the version, what a change must not break, one service worker per computer. |
 
 `ARCHITECTURE.md` and the `AI_*.md` files must not redefine or duplicate each other's content.
 
@@ -91,7 +92,7 @@ needs.
   suite per package; esbuild only to bundle the Worker for the workerd test (and, in the package,
   the machine id's cross-process test); Miniflare/workerd for the Cloudflare target's integration
   test.
-- **Gates** — `npm test` (the relay's 235 tests and the protocol package's 586) and
+- **Gates** — `npm test` (the relay's 238 tests and the protocol package's 623) and
   `npm run typecheck` (the packages, the Node target *and* the Cloudflare
   target — a change in one is not type-checked by the other).
 - **Secrets** — the relay token comes from the environment (`RELAY_TOKEN`), or from

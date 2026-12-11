@@ -63,7 +63,8 @@ where this sits; this file is the coding contract. The routing rules live in
   loader's `index.html` is missing too, and with a plain `not found` otherwise — a browser asks
   for files the loader does not have (`/favicon.ico`), and those must not claim the loader is
   missing.
-- The loader's files are copied in from the extension repository; the relay never builds them.
+- The loader's files are built by `packages/loader` and installed into `loader/` with
+  `npm run build:loader`; the Node target never builds them, it serves what is in the directory.
 
 ## Runtime, secrets & configuration
 

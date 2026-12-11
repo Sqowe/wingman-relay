@@ -6,6 +6,31 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added — the Sqowe remote kit, stage K3, step 4: the relay serves loader 2
+
+The phone's page the relay serves is loader 2, built here, and stage K3 is
+complete.
+
+- **`loader/` holds loader 2**, built from `packages/loader` and installed
+  with `npm run build:loader`; `VERSION` says `loader 2`. The web app is
+  Sqowe Remote, and its icon is the ring on the grey glow — opaque, because
+  an iPhone fills the transparent parts of a Home Screen icon with black.
+- **A test ties the record to the loader's own number**: the first line of
+  `loader/VERSION` is `loader <LOADER_VERSION>`, and the six files the relay
+  serves are there and not empty. The relay's suite has 238 tests, was 235.
+- **`AI_LOADER.md`** — the coding rules of the loader package — with its
+  entry in the two lists of rule files (`CLAUDE.md`, `ARCHITECTURE.md`).
+- **The documents that still said the loader was copied in from the
+  extension** are corrected: it is built here.
+- **The design document records what stage K3 settled**: the shape of the
+  `waiting` message, that a loader before version 2 ignores the names sent
+  with a pairing, and the result of the device test.
+- **The device test** (`docs/design/push-probe/`, committed with its result):
+  on Android Chrome, opened from the Home Screen, three registrations of one
+  worker on one origin keep three subscriptions with three different
+  endpoints, each with its own key; removing one leaves the others. An
+  iPhone or iPad Home Screen app has not been tried.
+
 ### Added — the Sqowe remote kit, stage K3, step 3: loader 2, Sqowe Remote
 
 The phone's page keeps a pairing for every computer it is paired with, and is
