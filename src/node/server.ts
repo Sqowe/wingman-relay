@@ -120,8 +120,8 @@ export interface RelayServerOptions {
   /**
    * The directory the phone's page is served from.
    *
-   * The loader's files are built in the Sqowe Wingman repository and copied
-   * into `loader/` with `npm run copy:loader`. Defaults to `loader` in the
+   * The loader's files are built from `packages/loader` and installed into
+   * `loader/` with `npm run build:loader`. Defaults to `loader` in the
    * current directory.
    */
   loaderDir?: string;
@@ -360,7 +360,7 @@ export class RelayServer {
       } else {
         res.end(
           'The phone page has not been built into this relay yet.\n' +
-            'Copy the built loader from the Sqowe Wingman repository into the loader/ directory.\n',
+            'Build it into the loader/ directory with npm run build:loader.\n',
         );
       }
       return;

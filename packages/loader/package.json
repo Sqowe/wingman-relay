@@ -1,0 +1,22 @@
+{
+  "name": "@sqowe/remote-loader",
+  "version": "1.0.0",
+  "private": true,
+  "description": "The phone's page the relay serves — the loader, its service worker, the manifest and the icons. Built here and installed into the relay's loader/ directory; not published.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "build": "vite build -c vite.config.loader.ts && vite build -c vite.config.sw.ts && node scripts/check-loader-build.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.sw.json && tsc --noEmit -p tsconfig.test.json",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@sqowe/remote-protocol": "*",
+    "@types/node": "^24",
+    "jsdom": "^28.1.0",
+    "jsqr": "1.4.0",
+    "typescript": "5.5.3",
+    "vite": "^8.3.8",
+    "vitest": "^4.1.11"
+  }
+}

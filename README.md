@@ -74,9 +74,10 @@ relay host apps test with.
 src/core/     the routing core — no platform dependencies
 src/node/     the Node target: an HTTP server, a WebSocket handshake, a token
 src/cf/       the Cloudflare target: a Worker and a Durable Object per machine
-packages/     `@sqowe/remote-protocol` — the envelope, the protocol, the host side, the mock relay
+packages/     `@sqowe/remote-protocol` — the envelope, the protocol, the host side, the mock relay;
+              and `loader` — the phone page's source, built into loader/
 test/         one behaviour suite, run against both targets and the mock relay
-loader/       where the phone page's built files are copied
+loader/       the phone page's built files, which the relay serves
 docs/         the protocol contract and the self-hosting guide
 ```
 

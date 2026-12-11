@@ -1,0 +1,15 @@
+{
+  // The service worker: a worker's global scope, not a page's.
+  "compilerOptions": {
+    "target": "ES2020",
+    "lib": ["ES2020", "WebWorker"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "types": [],
+    "strict": true,
+    "isolatedModules": true,
+    "skipLibCheck": true,
+    "noEmit": true
+  },
+  "include": ["sw", "src/push-notice.ts"]
+}

@@ -80,7 +80,9 @@ wingman-relay/
 │       │                 inner messages, the handshake, pairing, the phone's clients
 │       ├── src/host/     entry "./host" — the host side a host app runs on the computer
 │       └── src/testing/  entry "./testing" — the mock relay, for a host app's tests
-├── loader/            the phone page's built files, copied in from the extension repository
+│   └── loader/        the phone page's source — not published; `npm run build:loader` builds it
+│                      and installs it into `loader/`
+├── loader/            the phone page's built files, which the relay serves
 ├── docs/
 │   ├── protocol.md    the whole contract with the extension
 │   └── self-hosting.md how to deploy it, with the free-tier arithmetic
@@ -137,8 +139,8 @@ so this target has no keep-alive code of its own, unlike the Node target. Coding
   Durable Object's key-value storage, the static-assets binding, and the 16 KiB attachment limit
   that shapes the state split.
 - **The loader** — the phone page (`index.html`, the loader script, the manifest, the service
-  worker, the icons) is built in the extension repository and copied into `loader/` with
-  `npm run copy:loader`; `loader/VERSION` records which loader is installed. The page's own
+  worker, the icons) is built from `packages/loader` and installed into `loader/` with
+  `npm run build:loader`; `loader/VERSION` records which loader is installed. The page's own
   security policy is a `<meta>` tag in its `index.html`; the relay adds the one rule a `<meta>`
   tag cannot carry, that no other site may frame the page.
 

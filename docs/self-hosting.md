@@ -207,37 +207,36 @@ If the phone cannot connect, the extension's own output channel
 | Push notifications do not arrive | iOS: the page must be a Home Screen web app, and permission needs a tap. Android: the page must be open once to subscribe. |
 | The relay refuses every connection | The token in the extension and the relay do not match. |
 | The log says `closed a connection that did not answer the keep-alive ping` | The peer behind it is gone — a sleeping laptop, a dropped network. The connection is closed on purpose; the client reconnects on its own. |
-| `/pair` says "The phone page has not been built into this relay yet" | The `loader/` directory has lost `index.html`. Install the loader again — see "Copying the loader" below. |
+| `/pair` says "The phone page has not been built into this relay yet" | The `loader/` directory has lost `index.html`. Install the loader again — see "Building the loader" below. |
 
 ## Where the loader comes from
 
 The relay serves the phone's page — the loader, the manifest, the service
 worker and the icons — from its `loader/` directory, at `/pair`. Those files
-are built in the **Sqowe Wingman** repository and copied into `loader/` when
-the loader changes, which should be rare.
+are built from the source in `packages/loader` of this repository and
+installed into `loader/` when the loader changes, which should be rare.
 
 The repository carries the built loader, so a relay deployed from it serves
 the phone's page as it is — there is nothing to build. `loader/VERSION` says
 which loader it is and when it was installed.
 
-### Copying the loader
+### Building the loader
 
-When the extension's loader changes, install the new one with a command:
-
-```
-npm run copy:loader
-```
-
-It installs the built loader from the Sqowe Wingman repository
-(`../sqowe-wingman/dist/remote-loader`) into `loader/`. Point it elsewhere
-with `--from`, and state the version with `--version`:
+When the loader's source changes, build it and install it with one command:
 
 ```
-npm run copy:loader -- --from ../sqowe-wingman/dist/remote-loader
-npm run copy:loader -- --from ~/Downloads/wingman-loader --version 1.2.0
+npm run build:loader
 ```
 
-The copy refuses an incomplete loader — a loader installed half-way would
+It builds `packages/loader` and installs the result into `loader/`. A loader
+built elsewhere is installed with `copy:loader` and `--from`; state its
+version with `--version`:
+
+```
+npm run copy:loader -- --from ~/Downloads/remote-loader --version 2
+```
+
+The installation refuses an incomplete loader — a loader installed half-way would
 break the phone's page, and the relay would say nothing about it — and it
 writes `loader/VERSION`, which records what was installed and when. That is
 the first thing to look at when the phone says "update your relay": the

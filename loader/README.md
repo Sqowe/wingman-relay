@@ -1,14 +1,14 @@
 # The loader's static files.
 #
 # The relay serves the phone's page — the loader, the web app manifest, the
-# service worker and the icons. Those files are *built* in the Sqowe Wingman
-# repository (the phone UI is a second build of the extension's webview) and
-# copied here when the loader changes.
+# service worker and the icons. Those files are *built* from the source in
+# packages/loader of this repository and installed here when the loader
+# changes.
 #
-# The copy is rare on purpose: the relay is the one part of the system that
-# lags behind, and the phone's UI never does — the extension delivers it
-# through the encrypted channel, so the phone always runs the UI of the
-# installed extension.
+# The installation is rare on purpose: the relay is the one part of the
+# system that lags behind, and the phone's UI never does — the host app
+# delivers it through the encrypted channel, so the phone always runs the UI
+# of the installed app.
 #
 # See docs/protocol.md.
 
@@ -22,20 +22,18 @@
 
 ## How the files get here
 
-The Sqowe Wingman repository builds them; this repository only serves them.
-The copy is a command, not a ritual:
+The workspace package `packages/loader` builds them. Building and installing
+is one command, not a ritual:
 
 ```
-npm run copy:loader
+npm run build:loader
 ```
 
-It takes the built loader from `../sqowe-wingman/dist/remote-loader` — the
-path the extension's build writes — and installs it here. Point it elsewhere
-with `--from`:
+It builds the loader into `packages/loader/dist` and installs it here with
+`npm run copy:loader`, which also installs a loader built elsewhere:
 
 ```
-npm run copy:loader -- --from ../sqowe-wingman/dist/remote-loader
-npm run copy:loader -- --from ~/Downloads/wingman-loader --version 1.2.0
+npm run copy:loader -- --from ~/Downloads/remote-loader --version 2
 ```
 
 What it does:

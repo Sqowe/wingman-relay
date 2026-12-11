@@ -1,0 +1,12 @@
+{
+  // The tests and the build configuration: Node's types, everything in src.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["node"],
+    // The build configuration imports `./src/version.ts` with its extension,
+    // as Vite's own loading of the configuration needs.
+    "allowImportingTsExtensions": true
+  },
+  "include": ["src", "vite.config.loader.ts", "vite.config.sw.ts", "vitest.config.ts"],
+  "exclude": []
+}

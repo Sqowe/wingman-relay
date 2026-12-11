@@ -6,6 +6,30 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed — the Sqowe remote kit, stage K3, step 1: the loader is built here
+
+The phone's page — the loader, its service worker, the manifest and the
+icons — moved in from the extension, so that the relay builds the page it
+serves:
+
+- **A new workspace package, `packages/loader`** (`@sqowe/remote-loader`,
+  private, not published), with the loader's sources, its build and its
+  tests, moved as they were: 7 test files and 68 tests, the same count in
+  each file. Only what the move forces changed: import paths, the build
+  configuration (Vite 8, which the workspace already had), a
+  `// @vitest-environment jsdom` line in the two tests that need a page
+  (Vitest 4 has no per-folder setting), and the type of one mock.
+- **`npm run build:loader`** builds the loader and installs it into
+  `loader/` through `npm run copy:loader`, whose default source is now
+  `packages/loader/dist`; `--from` still installs a loader built elsewhere.
+  `npm test` and `npm run typecheck` do not build the loader; they check it.
+- The loader's page code is type-checked without Node's types, the service
+  worker with a worker's, and the tests with Node's.
+- `loader/` still serves the loader that was copied in from the extension
+  (version 1): its static files are byte-for-byte the same as this build's.
+- The relay's message for a missing page, and the documents that said the
+  loader is copied in from the extension, now point to `npm run build:loader`.
+
 ### Added — the Sqowe remote kit, stage K2
 
 The host side — what a host app on the computer needs, whatever the app is —

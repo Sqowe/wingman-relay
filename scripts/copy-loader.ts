@@ -2,11 +2,12 @@
  * Install the phone's loader into this relay.
  *
  * The loader — the loader script, the web app manifest, the service worker
- * and the icons — is **built in the Sqowe Wingman repository** and copied
- * here. The relay serves it; it never builds it. The copy is rare on
- * purpose: the relay is the one part of the system that lags behind, and
- * the phone's UI never does, because the extension delivers it through the
- * encrypted channel.
+ * and the icons — is **built in this repository** by the workspace package
+ * `packages/loader`, and installed into `loader/` with this command: it is
+ * the last step of `npm run build:loader`. It installs a loader built
+ * elsewhere too (`--from`). The installation is rare on purpose: the relay
+ * is the one part of the system that lags behind, and the phone's UI never
+ * does, because the host app delivers it through the encrypted channel.
  *
  * ## What it does
  *
@@ -21,7 +22,7 @@
  *    if the swap fails.
  * 4. Writes `loader/VERSION`: what was installed and when. The operator
  *    needs it when the phone says "update your relay" — that notice means
- *    the loader the relay serves is older than the extension expects.
+ *    the loader the relay serves is older than the host app expects.
  *
  * ## Two things worth knowing
  *
@@ -57,9 +58,10 @@
  * ## Usage
  *
  * ```
- * npm run copy:loader
- * npm run copy:loader -- --from ../sqowe-wingman/dist/remote-loader
- * npm run copy:loader -- --from ../sqowe-wingman/dist/remote-loader --version 1.2.0
+ * npm run build:loader                (build packages/loader, then this)
+ * npm run copy:loader                 (install packages/loader/dist as built)
+ * npm run copy:loader -- --from <dir>  (install a loader built elsewhere)
+ * npm run copy:loader -- --from <dir> --version 1.2.0
  * ```
  *
  * The exit code is 0 when the loader was installed, 1 when it was not.
@@ -691,7 +693,7 @@ export function copyLoader(options: {
         version: 'unknown',
         reason:
           `the built loader is incomplete — missing: ${missing.join(', ')}. ` +
-          'The loader is built in the Sqowe Wingman repository.',
+          'Build it with `npm run build:loader`.',
         ...(warning ? { warning } : {}),
       };
     }
@@ -791,11 +793,8 @@ export function parseArgs(
   return result;
 }
 
-/** Where the loader is built, when nothing is said. */
-export const DEFAULT_SOURCE = path.resolve(
-  process.cwd(),
-  '../sqowe-wingman/dist/remote-loader',
-);
+/** Where the loader is built, when nothing is said: `packages/loader`'s build. */
+export const DEFAULT_SOURCE = path.resolve(process.cwd(), 'packages/loader/dist');
 
 /** Where the loader is served from. */
 export const DEFAULT_DESTINATION = path.resolve(process.cwd(), 'loader');
