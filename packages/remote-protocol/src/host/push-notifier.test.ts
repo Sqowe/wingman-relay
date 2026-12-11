@@ -9,7 +9,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { createECDH, randomBytes } from 'node:crypto';
 import { PushNotifier, type PushNotifierOptions } from './push-notifier.js';
 import { PushStore, pushSubscriptionSecretKey } from './push-store.js';
-import { PushSender, type PushSendFunction } from './push-sender.js';
+import { PushSender, type PushSendFunction, type PushSendOptions } from './push-sender.js';
 import { deviceSecretKey, type DeviceSecrets } from './device-store.js';
 import type { PushWording } from './push-policy.js';
 
@@ -51,12 +51,12 @@ function setup(over: Partial<PushNotifierOptions> = {}, send?: PushSendFunction)
   secrets.values.set(deviceSecretKey('phone-1'), 'k');
   secrets.values.set(deviceSecretKey('phone-2'), 'k');
   const store = new PushStore(secrets);
-  const sent: Array<{ endpoint: string; payload: string; options: Record<string, unknown> }> = [];
+  const sent: Array<{ endpoint: string; payload: string; options: PushSendOptions }> = [];
   const sender = new PushSender({
     send:
       send ??
       (async (sub, payload, options) => {
-        sent.push({ endpoint: sub.endpoint, payload, options: options as Record<string, unknown> });
+        sent.push({ endpoint: sub.endpoint, payload, options });
         return { statusCode: 201 };
       }),
   });
@@ -160,9 +160,7 @@ describe('PushNotifier — the notices', () => {
       notification: { title: 'Wingman · project', body: 'Needs an answer' },
     });
     expect(sent[0]?.options).toMatchObject({ TTL: 60, urgency: 'high' });
-    expect((sent[0]?.options['vapidDetails'] as { subject: string }).subject).toBe(
-      'https://relay.example.com',
-    );
+    expect(sent[0]?.options.vapidDetails.subject).toBe('https://relay.example.com');
   });
 
   it("names the window's machine in the notice's link when it is given", async () => {
