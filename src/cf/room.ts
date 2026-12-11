@@ -52,7 +52,7 @@ import { MachineSession, type SessionSocket, type SessionStorage } from './sessi
  * and tested outside that runtime.
  */
 export interface RoomEnv {
-  /** The token the extension presents as `Authorization: Bearer <token>`. */
+  /** The token the host app presents as `Authorization: Bearer <token>`. */
   RELAY_TOKEN: string;
   /** Maximum connections per IP within the rate-limit window. */
   RELAY_RATE_LIMIT?: string;

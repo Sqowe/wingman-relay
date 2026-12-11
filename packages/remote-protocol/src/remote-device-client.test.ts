@@ -3,7 +3,7 @@
  *
  * `src/remote/phone-session.test.ts` runs the client against the real host;
  * this file covers what the real host never does — a message type a later
- * extension adds, a greeting that is not answered, a frame that does not
+ * app adds, a greeting that is not answered, a frame that does not
  * open — and the order in which the client's frames leave.
  */
 

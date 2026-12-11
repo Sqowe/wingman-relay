@@ -53,7 +53,7 @@
  *
  * ## The host's machine id
  *
- * The host knows its machine id before it connects — the extension keeps it
+ * The host knows its machine id before it connects — the host app keeps it
  * in a file under its global storage — so it sends it as `?machine=<id>` on
  * the host path.
  * Here it is what routes the upgrade to the right Durable Object; the Node

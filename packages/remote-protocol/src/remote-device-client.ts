@@ -15,7 +15,7 @@
  *    key can have sealed it, so a page that cannot open it has not reached
  *    its computer, and says so.
  * 3. The page's first sealed frame is `hello`; the host answers `helloReply`
- *    — the room's name and the UI of the installed extension — and sends the
+ *    — the room's name and the UI of the installed app — and sends the
  *    UI itself when the page does not have that one.
  * 4. From then on the room is **listed**: the host sends it nothing but
  *    question cards until the page asks for the room with `catchup` (§6.3).
@@ -34,7 +34,7 @@
  * host's messages for the UI (`hostMessage`, `hostBatch`) are passed on as
  * they are, and so is any inner message this build does not know: the
  * loader that runs this code is served by the relay and is updated rarely,
- * while the UI comes from the extension — so whatever a later extension adds
+ * while the UI comes from the host app — so whatever a later app adds
  * reaches the UI without a new loader. The UI applies the allow-list
  * (`remote-allow-list.ts`); this module is a pipe.
  */
@@ -107,9 +107,9 @@ export interface RoomInfo {
   name?: string;
   /** `connecting` until the greeting has been answered and the UI is kept. */
   state: 'connecting' | 'ready' | 'failed';
-  /** The version of the extension in that window. */
+  /** The version of the app in that window. */
   uiVersion?: string;
-  /** The hash of that extension's UI. */
+  /** The hash of that app's UI. */
   uiHash?: string;
   /**
    * How many questions wait for an answer in that window — once its host
@@ -345,7 +345,7 @@ export class DeviceClient {
 
   /**
    * Send an inner message of the UI's own — a push subscription, or a type
-   * a later extension added. The protocol's own messages are refused.
+   * a later app added. The protocol's own messages are refused.
    */
   public sendInner(room: string, message: Record<string, unknown>): Promise<boolean> {
     const t = message['t'];
@@ -953,7 +953,7 @@ class RoomSession {
     const record = raw as Record<string, unknown>;
     const t = record['t'];
     if (typeof t === 'string' && !KNOWN_INNER_TYPES.has(t) && !this._joiner.joining) {
-      // A message a later extension added: the UI's business.
+      // A message a later app added: the UI's business.
       if (this._phase === 'ready') options.events?.onOther?.(this.room, record);
       return;
     }

@@ -77,7 +77,7 @@ export interface RelayServerOptions {
   /**
    * The relay token.
    *
-   * The relay's owner chooses it; the extension presents it as
+   * The relay's owner chooses it; the host app presents it as
    * `Authorization: Bearer <token>`. It stops strangers from opening rooms on
    * somebody else's relay, so it should be long and random.
    */
@@ -404,7 +404,7 @@ export class RelayServer {
       }
       this._accept(request, socket, head, {
         role: 'host',
-        // The machine the host belongs to. The extension always sends it,
+        // The machine the host belongs to. The host app always sends it,
         // and a host that names one is **bound** to it at the upgrade — so
         // its first `open` must name the same machine, and an `open` for
         // another one is dropped by the core.

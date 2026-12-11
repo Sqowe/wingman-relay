@@ -1,7 +1,7 @@
 /**
- * Tests for the phone page's UI bundle — what the extension delivers.
+ * Tests for the phone page's UI bundle — what the app delivers.
  *
- * The phone always runs the UI of the installed extension, so the bundle is
+ * The phone always runs the UI of the installed app, so the bundle is
  * built here and sent through the encrypted channel (§8.1). What matters:
  * the bundle carries both files, the hash covers everything the phone is
  * about to run, and a build that is not there is said so plainly.
@@ -85,7 +85,7 @@ describe("the phone page's UI bundle", () => {
   });
 
   it('tries again when the build was not there yet', async () => {
-    // The build may be made after the extension has started: a failed read
+    // The build may be made after the app has started: a failed read
     // is not kept, so that a phone that greets later gets the build that
     // is there now.
     const dir = buildDir({});

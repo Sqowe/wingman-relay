@@ -81,9 +81,9 @@ import {
 import { messageToPlaintexts } from '../remote-parts.js';
 import { sizeOfJson } from '../json-size.js';
 
-/** The UI bundle of the installed extension — what the phone page runs. */
+/** The UI bundle of the installed app — what the phone page runs. */
 export interface RemoteUiBundle {
-  /** The version of the extension the bundle belongs to. */
+  /** The version of the app the bundle belongs to. */
   version: string;
   /** SHA-256 of the bundle's bytes, hex. */
   hash: string;
@@ -95,7 +95,7 @@ export interface RemoteUiBundle {
 
 /** Where the host gets the phone page's UI from. */
 export interface RemoteUiProvider {
-  /** The bundle of the installed extension, or none when there is none. */
+  /** The bundle of the installed app, or none when there is none. */
   getBundle(): Promise<RemoteUiBundle | undefined>;
 }
 
@@ -200,8 +200,8 @@ const DEFAULT_APP_NAME = 'the app';
  * The loader version the host needs.
  *
  * The loader is the small page the relay serves; the phone page's UI is
- * delivered by the extension, but the loader itself can be older than the
- * extension expects — a self-hosted relay is updated whenever its owner gets
+ * delivered by the host app, but the loader itself can be older than the
+ * app expects — a self-hosted relay is updated whenever its owner gets
  * to it. A loader older than this is told to update its relay.
  *
  * The version is the loader's own number: the relay writes it into the
@@ -854,7 +854,7 @@ export class DeviceSession {
    * The phone has said hello.
    *
    * The host answers with the room's name and the UI bundle of the installed
-   * extension — and sends the bundle itself when the phone does not have
+   * app — and sends the bundle itself when the phone does not have
    * this version of it.
    */
   private async _onHello(message: Extract<RemoteInnerMessage, { t: 'hello' }>): Promise<void> {
@@ -896,7 +896,7 @@ export class DeviceSession {
     const bundle = await this._bundle();
     if (generation !== this._generation) return;
     if (!bundle) {
-      // There is no phone UI in this build: the extension cannot deliver
+      // There is no phone UI in this build: the host app cannot deliver
       // the page's UI, and the phone has nothing to run.
       await this.send({
         t: 'versionNotice',

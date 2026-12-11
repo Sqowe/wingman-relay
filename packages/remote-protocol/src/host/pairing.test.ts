@@ -216,7 +216,7 @@ async function startHost(options: {
   const store = new DeviceStore(secrets);
   const cards: PairingCard[] = [];
   // The pairing manager is created after the session, so the session's
-  // handler reaches it through a variable — the same shape the extension's
+  // handler reaches it through a variable — the same shape the app's
   // manager uses.
   let pairingRef: PairingManager | undefined;
   session = new RemoteSession({

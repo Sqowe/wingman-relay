@@ -2,7 +2,7 @@
  * A phone's push subscription — what the host accepts, and where it may send.
  *
  * The subscription comes **from the phone** (`pushSubscribe`, design doc
- * §9), and its `endpoint` is an address the extension host will POST to.
+ * §9), and its `endpoint` is an address the host app will POST to.
  * Taken as it is, a paired phone could make the computer send requests to
  * any address it likes. So the endpoint must belong to one of the known
  * browser push services, over `https`, on the default port, written the one

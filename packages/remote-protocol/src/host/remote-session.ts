@@ -50,7 +50,7 @@ export type RemoteFatalReason =
   | 'no-relay-url'
   /** The relay refused the token. */
   | 'unauthorized'
-  /** The relay is older than the contract this extension speaks. */
+  /** The relay is older than the contract this host app speaks. */
   | 'old-relay';
 
 /** What the session reports. */
@@ -111,7 +111,7 @@ export interface RemoteSessionOptions {
   /** The client factory — injected by the tests. */
   clientFactory?: (options: RelayClientOptions) => RelayClient;
   events?: RemoteSessionEvents;
-  /** Where the session's own lines go — the extension's output channel. */
+  /** Where the session's own lines go — the app's output channel. */
   log?: (line: string) => void;
 }
 
@@ -404,7 +404,7 @@ export class RemoteSession {
   /**
    * The relay greeted us.
    *
-   * A revision older than the one this extension needs means the relay cannot
+   * A revision older than the one this host app needs means the relay cannot
    * serve the contract: the connection is closed and the session ends, rather
    * than half-working.
    *

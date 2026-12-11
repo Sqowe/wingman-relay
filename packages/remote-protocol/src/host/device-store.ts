@@ -45,11 +45,11 @@
  * ## The lock
  *
  * Two windows that change the list at the same moment are kept apart by a
- * lock in the extension's global storage (`store-lock.ts`). It is held for
+ * lock in the app's global storage (`store-lock.ts`). It is held for
  * the read, the change and the write — milliseconds — and nothing else.
  *
  * The module does not import `vscode`: it takes the calls it needs, so that
- * it can be tested without the extension-host runtime.
+ * it can be tested without the host app's runtime.
  */
 
 import { randomBytes } from 'node:crypto';
@@ -72,7 +72,7 @@ export interface NewDevice {
 
 /** How the device list is set up. */
 export interface DeviceStoreOptions {
-  /** Where the store's own lines go — the extension's output channel. */
+  /** Where the store's own lines go — the app's output channel. */
   log?: (line: string) => void;
 }
 
@@ -177,7 +177,7 @@ export class DeviceStore {
 
   /**
    * @param secrets where the list is kept.
-   * @param lockDir the extension's global storage — the lock that keeps two
+   * @param lockDir the app's global storage — the lock that keeps two
    *   windows from changing the list at the same moment.
    */
   constructor(secrets: DeviceSecrets, lockDir?: string, options: DeviceStoreOptions = {}) {

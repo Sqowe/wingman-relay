@@ -126,7 +126,7 @@ class PushIndexCorrupt extends PushStoreError {
 
 /** How the store is set up. */
 export interface PushStoreOptions {
-  /** Where the store's own lines go — the extension's output channel. */
+  /** Where the store's own lines go — the app's output channel. */
   log?: (line: string) => void;
   /** Makes a key pair — `web-push`'s by default; a test gives its own. */
   generateKeys?: () => VapidKeys;
@@ -158,8 +158,8 @@ export class PushStore {
   private _chain: Promise<unknown> = Promise.resolve();
 
   /**
-   * @param secrets the extension's secret storage.
-   * @param lockDir the extension's global storage — where the lock that keeps
+   * @param secrets the app's secret storage.
+   * @param lockDir the app's global storage — where the lock that keeps
    *   the windows' changes apart lives. Without it the store is one window's
    *   alone.
    */

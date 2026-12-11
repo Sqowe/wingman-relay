@@ -9,7 +9,7 @@
  *
  * The **same file** serves both ends:
  *
- * - the extension host (Node) passes `require('node:crypto').webcrypto`;
+ * - the host app (Node) passes `require('node:crypto').webcrypto`;
  * - the phone (browser) passes `crypto` (WebCrypto is only available in a
  *   secure context — the relay page is HTTPS).
  *
@@ -153,7 +153,7 @@ export const DIRECTION_HANDSHAKE_PROOF = 0x00000003;
 /**
  * The subset of WebCrypto's `CryptoKey` this module uses.
  *
- * Declared locally rather than taken from the DOM lib: the extension host
+ * Declared locally rather than taken from the DOM lib: the host app
  * compiles with `lib: ES2022` and no DOM, so `CryptoKey` is not a global type
  * there, and the browser's `CryptoKey` must be assignable to this shape.
  */

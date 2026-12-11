@@ -240,8 +240,8 @@ export interface RemoteHello {
 /**
  * The host's answer to `hello`.
  *
- * It names the UI bundle of the *installed extension* — the phone always runs
- * the UI of the extension that is talking to it, so a self-hosted relay can
+ * It names the UI bundle of the *installed app* — the phone always runs
+ * the UI of the app that is talking to it, so a self-hosted relay can
  * never serve a stale app.
  */
 export interface RemoteHelloReply {
@@ -252,7 +252,7 @@ export interface RemoteHelloReply {
   room: string;
   /** Display name of the room (the workspace folder name). */
   roomName?: string;
-  /** Version of the extension's UI bundle. */
+  /** Version of the app's UI bundle. */
   uiVersion: string;
   /** SHA-256 of the UI bundle, hex. */
   uiHash: string;
@@ -261,7 +261,7 @@ export interface RemoteHelloReply {
 }
 
 /**
- * The UI bundle of the installed extension, gzip-compressed.
+ * The UI bundle of the installed app, gzip-compressed.
  *
  * One message, however large: like any message over {@link REMOTE_PART_BYTES}
  * it travels in parts, so it needs no chunking of its own. The bundle holds
@@ -403,8 +403,8 @@ const PUSH_PROBLEMS: ReadonlySet<string> = new Set<RemotePushProblem>([
 /**
  * The host cannot serve this device as it is.
  *
- * `update-relay` means the relay is older than the extension needs — the
- * extension says so plainly instead of failing obscurely. `protocol-mismatch`
+ * `update-relay` means the relay is older than the app needs — the
+ * app says so plainly instead of failing obscurely. `protocol-mismatch`
  * means the two ends speak different inner protocol versions.
  */
 export interface RemoteVersionNotice {

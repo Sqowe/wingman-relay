@@ -1,7 +1,7 @@
 /**
  * Tests for the Remote Control frame crypto.
  *
- * Runs against Node's WebCrypto — the same object the extension host injects,
+ * Runs against Node's WebCrypto — the same object the host app injects,
  * so the tests exercise the real platform rather than a stub.
  */
 

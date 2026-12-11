@@ -18,12 +18,12 @@
  *
  * ## The machine, the windows and the devices
  *
- * A *machine* is one installation of VS Code; a *room* is one VS Code window
- * on that machine; a *device* is one paired phone.
+ * A *machine* is one installation of a host app; a *room* is one window or
+ * instance of it on that machine; a *device* is one paired phone.
  *
- * - **A host connection is one VS Code window.** A machine with three
- *   windows has three host connections, each opening its own room. They share
- *   the machine's device list, because the devices are paired with the
+ * - **A host connection is one window or instance of the app.** A machine
+ *   with three has three host connections, each opening its own room. They
+ *   share the machine's device list, because the devices are paired with the
  *   machine rather than with a window.
  * - **A device connection is one phone.** It carries frames for *several*
  *   rooms at once — the phone attaches to every window the machine has open.

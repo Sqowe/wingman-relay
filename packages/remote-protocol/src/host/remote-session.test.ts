@@ -149,8 +149,8 @@ describe('RemoteSession — failures that are not retried', () => {
   });
 
   it('stops on a relay that is too old, and says so', async () => {
-    // A relay that greets with a revision older than the one this extension
-    // needs — it speaks `v1`, but not the `v1` this extension speaks.
+    // A relay that greets with a revision older than the one this host app
+    // needs — it speaks `v1`, but not the `v1` this host app speaks.
     scriptedServer = new WebSocketServer({ port: 0 });
     const port = (scriptedServer.address() as AddressInfo).port;
     scriptedServer.on('connection', (socket) => {

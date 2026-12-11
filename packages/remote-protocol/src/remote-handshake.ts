@@ -19,7 +19,7 @@
  *
  * ## Why this lives in the protocol package
  *
- * Both ends run it: the extension host (Node) and the phone's loader
+ * Both ends run it: the host app (Node) and the phone's loader
  * (browser). It therefore takes the platform's WebCrypto as an argument and
  * imports nothing — the same discipline as `remote-crypto.ts`.
  *

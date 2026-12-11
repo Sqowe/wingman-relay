@@ -1,7 +1,7 @@
 /**
  * Tests for the in-process mock relay.
  *
- * These exercise the routing rules the extension host depends on: token
+ * These exercise the routing rules the host app depends on: token
  * authentication, the device allow-list, frame routing in both directions,
  * presence, pairing channels and the frame size cap.
  */
@@ -177,7 +177,7 @@ function closedClient(client: TestClient, timeoutMs = 2000): Promise<number> {
 }
 
 /**
- * Connect a host the way the extension does — with its machine in the query
+ * Connect a host the way the host app does — with its machine in the query
  * and the relay token — and read the relay's greeting, which comes first.
  */
 async function connectHost(started: MockRelay, machine = 'machine-1'): Promise<TestClient> {
@@ -399,7 +399,7 @@ describe('MockRelay — revision 1 of the relay contract', () => {
     // holds no room (relay: `_handOverRoom`, and its router test "keeps an
     // older connection that still holds another room"). A window holds one
     // room, so in practice the older connection is always closed — but a
-    // stricter mock would test the extension against a relay that does not
+    // stricter mock would test the host app against a relay that does not
     // exist. What must hold either way: the older connection loses every
     // right over the room it gave up.
     const { relay: started, host: oldHost } = await startWithHost();

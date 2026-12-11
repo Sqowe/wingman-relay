@@ -461,7 +461,7 @@ describe('the loader — the connection and the UI', () => {
     const page = await harness({ paired: true, computer });
     await waitUntil(() => page.ran.length === 1, 'the UI');
 
-    // The window reloads with an updated extension.
+    // The window reloads with an updated app.
     computer.close('room-1');
     const updated = await makeUi('started(2);');
     computer.open('room-1', 'wingman', updated);
@@ -498,7 +498,7 @@ describe('the loader — the connection and the UI', () => {
     const page = await harness({ paired: true, computer, store });
     await waitUntil(() => reads === 1, 'the read of the kept UI');
 
-    // Meanwhile the window reloads with an updated extension.
+    // Meanwhile the window reloads with an updated app.
     computer.close('room-1');
     const second = await makeUi('started(2);');
     computer.open('room-1', 'wingman', second);

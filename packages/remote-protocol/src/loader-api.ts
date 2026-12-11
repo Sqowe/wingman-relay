@@ -5,8 +5,8 @@
  *
  * - the **loader** is served by the user's relay and is updated rarely —
  *   whenever the relay's owner copies a new one in;
- * - the **UI** is delivered by the extension through the encrypted channel,
- *   so it always matches the extension in the window (design doc §8.1).
+ * - the **UI** is delivered by the host app through the encrypted channel,
+ *   so it always matches the app in the window (design doc §8.1).
  *
  * The loader holds the key, the connection and the sessions; the UI shows
  * the rooms and the conversation. This interface is everything that passes
@@ -18,7 +18,7 @@
  *
  * The loader is a pipe for the host's messages: it passes them on as they
  * arrive, and the UI applies the allow-list (`remote-allow-list.ts`), which
- * belongs to the extension and changes with it.
+ * belongs to the app and changes with it.
  *
  * ## Version 2: several computers
  *
@@ -120,7 +120,7 @@ export interface WingmanLoaderApi {
   onHostMessages(
     listener: (room: string, messages: readonly Record<string, unknown>[]) => void,
   ): Unsubscribe;
-  /** Inner messages the loader does not handle itself — a later extension's. */
+  /** Inner messages the loader does not handle itself — a later app's. */
   onOther(listener: (room: string, message: Record<string, unknown>) => void): Unsubscribe;
 
   /** Send a message of the UI to a room's host — a `WebviewMessage`. */

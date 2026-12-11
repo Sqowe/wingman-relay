@@ -24,7 +24,7 @@
  * out of place, or another message in the middle of a run of parts, is a
  * broken sender, and the message being joined is dropped.
  *
- * Runs on both ends — the extension host and the phone — so, like the rest of
+ * Runs on both ends — the host app and the phone — so, like the rest of
  * `remote-*`, it touches no platform API beyond `TextDecoder`.
  *
  * See `docs/design/remote-control.md` §6.2.

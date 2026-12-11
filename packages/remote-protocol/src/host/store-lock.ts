@@ -102,7 +102,7 @@ type OwnerRead =
   | { kind: 'unknown'; error: unknown };
 
 /**
- * A lock over one directory in the extension's global storage.
+ * A lock over one directory in the app's global storage.
  *
  * One lock per name, so that the device list and anything else that needs
  * one do not wait for each other.
@@ -495,6 +495,6 @@ export interface StoreLockOptions {
    * their own, so that "an earlier boot" does not depend on the platform.
    */
   bootId?: () => Promise<string>;
-  /** Where the lock's own lines go — the extension's output channel. */
+  /** Where the lock's own lines go — the app's output channel. */
   log?: (line: string) => void;
 }

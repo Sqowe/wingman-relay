@@ -19,7 +19,7 @@
  *
  * The relay greets the host with `welcome` and its revision. A relay that
  * greets with a revision older than {@link RELAY_REVISION} cannot serve the
- * contract this extension speaks, and a relay that never greets at all
+ * contract this host app speaks, and a relay that never greets at all
  * predates the greeting — both are reported as `no-welcome` / an old revision
  * rather than as a mysterious disconnect.
  */
@@ -128,7 +128,7 @@ export interface RelayClientOptions {
    * connection and the one after a change.
    */
   onAnnounced?: (devices: readonly string[]) => void;
-  /** Where the client's own lines go — the extension's output channel. */
+  /** Where the client's own lines go — the app's output channel. */
   log?: (line: string) => void;
 }
 
@@ -156,7 +156,7 @@ export const RELAY_HEARTBEAT_INTERVAL_MS = 30_000;
 export const RELAY_HEARTBEAT_TIMEOUT_MS = 10_000;
 
 /**
- * The extension host's client for one relay connection.
+ * The host app's client for one relay connection.
  *
  * One instance owns one socket. The session creates a new one for every
  * connection attempt, because a socket that has been closed cannot be
@@ -388,7 +388,7 @@ export class RelayClient {
         this._socket?.terminate();
       }
     }, timeout);
-    // The timer must not hold the extension host's event loop open.
+    // The timer must not hold the host app's event loop open.
     this._welcomeTimer.unref?.();
   }
 
@@ -502,7 +502,7 @@ function toText(data: WebSocket.RawData): string | null {
  *
  * The path carries the envelope version, and within it the relay's
  * revision carries the additions it has. A relay that predates the greeting
- * is revision 0 — it speaks `v1`, but not the `v1` this extension speaks.
+ * is revision 0 — it speaks `v1`, but not the `v1` this host app speaks.
  */
 export function relayIsTooOld(rev: number): boolean {
   return rev < RELAY_REVISION;

@@ -1,10 +1,10 @@
 /**
- * The phone page's UI — the bundle the extension delivers to the phone.
+ * The phone page's UI — the bundle the host app delivers to the phone.
  *
- * The phone always runs the UI of the **installed extension**, not a copy
- * that lives in the relay: a self-hosted relay lags behind the Marketplace
- * extension, and the phone must not. So the extension sends the bundle
- * through the encrypted channel, and the relay's loader only carries it.
+ * The phone always runs the UI of the **installed app**, not a copy that
+ * lives in the relay: a self-hosted relay lags behind the host app, and the
+ * phone must not. So the app sends the bundle through the encrypted channel,
+ * and the relay's loader only carries it.
  *
  * ## What the bundle is
  *
@@ -39,11 +39,11 @@ import { packUiContainer } from '../remote-ui-container.js';
 import type { RemoteUiBundle, RemoteUiProvider } from './device-session.js';
 
 /**
- * Compress without holding the extension host up.
+ * Compress without holding the host app up.
  *
  * The bundle is a few hundred kilobytes, and compressing it at the best
  * level takes a while: the synchronous call would stop every other window's
- * work in the extension host for that long.
+ * work in the app's process for that long.
  */
 const gzipAsync = promisify(gzip);
 
@@ -57,16 +57,16 @@ export const REMOTE_UI_CSS_FILE = 'main.css';
 export interface RemoteUiBundleOptions {
   /** The directory the remote build wrote to — `dist/remote`. */
   dir: string;
-  /** The version of the extension the bundle belongs to. */
+  /** The version of the app the bundle belongs to. */
   version: string;
   /** The platform's WebCrypto — for the digest. */
   crypto: RemoteCrypto;
-  /** Where the provider's own lines go — the extension's output channel. */
+  /** Where the provider's own lines go — the app's output channel. */
   log?: (line: string) => void;
 }
 
 /**
- * The phone page's UI, read from the extension's own build.
+ * The phone page's UI, read from the app's own build.
  *
  * The bundle is read once and kept: a phone that reconnects must get the
  * **same** bundle, and the hash the phone has cached has to match the one
@@ -82,7 +82,7 @@ export class RemoteUiBundleProvider implements RemoteUiProvider {
     this._options = options;
   }
 
-  /** The bundle of the installed extension, or none when there is none. */
+  /** The bundle of the installed app, or none when there is none. */
   public async getBundle(): Promise<RemoteUiBundle | undefined> {
     if (this._bundle) return this._bundle;
     // One read at a time: two phones greeting at the same moment must not

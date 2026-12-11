@@ -34,7 +34,7 @@
  *
  * - a host is greeted with `welcome` and the relay's revision, first thing;
  * - a host is **bound to one machine** — by the `?machine=` query of its
- *   upgrade, which the extension always sends, or else by its first `open` —
+ *   upgrade, which the host app always sends, or else by its first `open` —
  *   and every machine-scoped operation it sends applies to that machine
  *   alone. Room and pairing ids are only unique *within* a machine, so
  *   without the binding one host's `close` would close every machine's room
@@ -236,7 +236,7 @@ export class MockRelay {
    * Every host op the relay received, in order.
    *
    * Observation only — it changes nothing about how the relay behaves. It
-   * lets the extension's tests assert what the host actually sent (that
+   * lets the host app's tests assert what the host actually sent (that
    * `open` comes before `devices`, that the room id survives a reconnect)
    * without reaching into the relay's internals.
    */
@@ -298,7 +298,7 @@ export class MockRelay {
   /**
    * The relay's address as a user would enter it in the settings.
    *
-   * The extension takes an `http:`/`https:` address and derives the WebSocket
+   * The host app takes an `http:`/`https:` address and derives the WebSocket
    * URL from it, so a test that drives the whole session needs this form —
    * the plain `ws:` one is for a test that speaks the envelope directly.
    */
@@ -309,7 +309,7 @@ export class MockRelay {
   /**
    * The URL a host connects to.
    *
-   * It carries the machine, as the extension's always does: the Cloudflare
+   * It carries the machine, as the host app's always does: the Cloudflare
    * target cannot route the upgrade without it, and both targets bind the
    * host to it before a single frame is exchanged.
    */

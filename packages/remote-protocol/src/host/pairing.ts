@@ -198,7 +198,7 @@ interface PairingChannel {
   queue: Promise<void>;
 }
 
-/** How the pairing talks to the rest of the extension. */
+/** How the pairing talks to the rest of the app. */
 export interface PairingOptions {
   /** The platform's WebCrypto. */
   crypto: RemoteCrypto;
@@ -242,7 +242,7 @@ export interface PairingOptions {
   lifetimeMs?: number;
   /** How long the phone has to confirm its key, in milliseconds. */
   confirmTimeoutMs?: number;
-  /** Where the pairing's own lines go — the extension's output channel. */
+  /** Where the pairing's own lines go — the app's output channel. */
   log?: (line: string) => void;
 }
 

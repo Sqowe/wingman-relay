@@ -1,7 +1,7 @@
 /**
  * Sending a push notification to one phone (design doc §9).
  *
- * The extension host sends it **itself**, straight to the browser's push
+ * The host app sends it **itself**, straight to the browser's push
  * service — the relay is not involved. `web-push` (pure JavaScript) signs
  * the request with the machine's VAPID key (RFC 8292) and encrypts the
  * payload to the browser (RFC 8291); this module adds what the design asks
