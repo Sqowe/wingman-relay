@@ -4,7 +4,7 @@
  * Kept apart from the worker so that it can be tested without one: the
  * worker only wires the browser's events to these two functions.
  *
- * The extension sends **Declarative Web Push** (design doc §9):
+ * The host app sends **Declarative Web Push** (design doc §9):
  * `{web_push: 8030, notification: {title, body, navigate, tag}}`. Safari on
  * iOS and iPadOS 18.4 and later shows it without a service worker; every
  * other browser hands it to ours.

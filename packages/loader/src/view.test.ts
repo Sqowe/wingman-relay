@@ -4,7 +4,7 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { DomView, showFramed, showUnsupported } from './view';
+import { DomView, showFramed, showUnsupported, type MachineRow } from './view';
 
 function page(): { root: HTMLElement; app: HTMLElement; view: DomView } {
   const root = document.createElement('div');
@@ -47,7 +47,7 @@ describe("the loader's screens", () => {
 
     view.show({ kind: 'welcome', iosTab: true, onLink: () => undefined });
 
-    expect(root.textContent).toContain('Add Wingman to your Home Screen first.');
+    expect(root.textContent).toContain('Add Sqowe Remote to your Home Screen first.');
   });
 
   it('refuses a name that could rearrange the approval, and pairs with a good one', () => {
@@ -74,7 +74,7 @@ describe("the loader's screens", () => {
     expect(onPair).toHaveBeenCalledWith('My phone');
   });
 
-  it('says what a paired phone can do while VS Code asks', () => {
+  it('says what a paired phone can do while the computer asks', () => {
     const { root, view } = page();
 
     view.show({ kind: 'waiting', step: 'waiting', onCancel: () => undefined });
@@ -90,6 +90,144 @@ describe("the loader's screens", () => {
     (root.querySelector('button') as HTMLButtonElement).click();
 
     expect(run).toHaveBeenCalled();
+  });
+
+  it('runs the second button of a status — to the list of the computers, say', () => {
+    const { root, view } = page();
+    const run = vi.fn();
+    const back = vi.fn();
+    view.show({
+      kind: 'status',
+      tone: 'waiting',
+      title: 'MacBook is offline',
+      action: { label: 'Pair again', run },
+      secondary: { label: 'Your computers', run: back },
+    });
+
+    const buttons = [...root.querySelectorAll('button')];
+    expect(buttons.map((b) => b.textContent)).toEqual(['Pair again', 'Your computers']);
+    buttons[1]?.click();
+
+    expect(back).toHaveBeenCalled();
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('leads back from pairing to the computers, when the phone has some', () => {
+    const { root, view } = page();
+    view.show({ kind: 'welcome', iosTab: false, onLink: () => undefined });
+    expect(root.textContent).not.toContain('Back to your computers');
+
+    const onBack = vi.fn();
+    view.show({ kind: 'welcome', iosTab: false, onLink: () => undefined, onBack });
+    const back = [...root.querySelectorAll('button')].find((b) => b.textContent === 'Back to your computers');
+    back?.click();
+
+    expect(onBack).toHaveBeenCalled();
+  });
+
+  describe('the list of the computers', () => {
+    function row(over: Partial<MachineRow> = {}): MachineRow {
+      return {
+        machine: 'm1',
+        title: 'Sqowe Wingman',
+        subtitle: 'MacBook',
+        status: '2 windows',
+        tone: 'ready',
+        waiting: 0,
+        onOpen: vi.fn(),
+        onForget: vi.fn(),
+        ...over,
+      };
+    }
+
+    it('names every computer and says how it stands', () => {
+      const { root, view } = page();
+      view.show({
+        kind: 'machines',
+        machines: [row(), row({ machine: 'm2', title: 'Sqowe Pilot', subtitle: 'Studio', status: 'Offline', tone: 'waiting' })],
+        onPair: () => undefined,
+      });
+
+      const items = [...root.querySelectorAll('.loader-machine')];
+      expect(items.map((item) => item.querySelector('.loader-machine-title')?.textContent)).toEqual([
+        'Sqowe Wingman',
+        'Sqowe Pilot',
+      ]);
+      expect(items[1]?.textContent).toContain('Studio');
+      expect(items[1]?.textContent).toContain('Offline');
+    });
+
+    it('shows how many questions wait, and nothing when none do', () => {
+      const { root, view } = page();
+      view.show({
+        kind: 'machines',
+        machines: [row({ waiting: 3 }), row({ machine: 'm2', waiting: 0 })],
+        onPair: () => undefined,
+      });
+
+      const badges = [...root.querySelectorAll('.loader-badge')];
+      expect(badges).toHaveLength(1);
+      expect(badges[0]?.textContent).toBe('3');
+      expect(badges[0]?.getAttribute('aria-label')).toBe('3 questions wait');
+    });
+
+    it('opens a computer with a tap', () => {
+      const { root, view } = page();
+      const one = row();
+      view.show({ kind: 'machines', machines: [one], onPair: () => undefined });
+
+      (root.querySelector('.loader-machine-open') as HTMLButtonElement).click();
+
+      expect(one.onOpen).toHaveBeenCalled();
+    });
+
+    it('forgets a computer only after a second tap that says so', () => {
+      const { root, view } = page();
+      const one = row();
+      view.show({ kind: 'machines', machines: [one], onPair: () => undefined });
+      const buttons = (): HTMLButtonElement[] => [...root.querySelectorAll('.loader-machine-actions button')] as HTMLButtonElement[];
+
+      buttons()[0]?.click();
+      expect(one.onForget).not.toHaveBeenCalled();
+      expect(root.textContent).toContain('Forget this computer?');
+
+      // "Keep" takes the question back.
+      buttons().find((b) => b.textContent === 'Keep')?.click();
+      expect(root.textContent).not.toContain('Forget this computer?');
+
+      buttons()[0]?.click();
+      buttons().find((b) => b.textContent === 'Forget')?.click();
+      expect(one.onForget).toHaveBeenCalledTimes(1);
+    });
+
+    it('says what happened to a computer, and pairs another', () => {
+      const { root, view } = page();
+      const onPair = vi.fn();
+      view.show({
+        kind: 'machines',
+        machines: [row()],
+        notice: 'Sqowe Pilot on Studio removed this phone.',
+        onPair,
+      });
+      expect(root.textContent).toContain('Sqowe Pilot on Studio removed this phone.');
+
+      [...root.querySelectorAll('button')].find((b) => b.textContent === 'Pair another computer')?.click();
+
+      expect(onPair).toHaveBeenCalled();
+    });
+
+    it('shows the names as text, never as markup', () => {
+      const { root, view } = page();
+      view.show({
+        kind: 'machines',
+        machines: [row({ title: '<img src=x onerror=alert(1)>', subtitle: '<b>Mac</b>' })],
+        onPair: () => undefined,
+      });
+
+      expect(root.querySelector('img[src="x"]')).toBeNull();
+      expect(root.querySelector('b')).toBeNull();
+      expect(root.textContent).toContain('<img src=x onerror=alert(1)>');
+    });
   });
 
   it('shows text as text, never as markup', () => {

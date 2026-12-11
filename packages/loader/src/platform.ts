@@ -7,15 +7,22 @@
  * - **running the UI** — the UI's two files become `blob:` URLs: the page's
  *   security policy allows scripts and styles from the relay and from
  *   `blob:`, and nothing else (design doc §8.1).
- * - **the device's name** — a guess the user can change, shown in VS Code's
- *   approval.
+ * - **the device's name** — a guess the user can change, shown in the
+ *   computer's approval.
  * - **where the page runs** — an iPhone's Home Screen app keeps its storage
  *   apart from Safari's, so a phone paired in a Safari tab is not paired in
  *   the app (§5.2).
+ * - **a service worker per computer** — every computer signs its pushes with
+ *   its own key, and a registration holds one push subscription: each paired
+ *   computer gets a registration of its own, under its own scope
+ *   (`/m/<machine>/`). The page itself never lives under those paths; the
+ *   registrations are there to hold the subscriptions and show the pushes.
  */
 
 import {
   REMOTE_MAX_DEVICE_NAME_CHARS,
+  base64UrlEncode,
+  type LoaderPushRegistration,
   type RemoteGunzip,
   type RemoteUiFiles,
 } from '@sqowe/remote-protocol';
@@ -151,4 +158,62 @@ export function pageKind(): PageKind {
     nav.standalone === true ||
     (typeof matchMedia === 'function' && matchMedia('(display-mode: standalone)').matches);
   return { ios, installed };
+}
+
+/** The service worker script — the same file for every registration. */
+export const SERVICE_WORKER_URL = '/sw.js';
+
+/**
+ * The scope of a computer's own registration — a path of its own under
+ * `/m/`, which no other computer's and not the root's can ever be.
+ *
+ * A machine id made of letters, digits, `-` and `_` — every id a host makes
+ * — stands as it is. Any other is the base64url of its UTF-8 behind a `~`,
+ * which such an id never starts with: a path segment that is only dots
+ * would be read as "here" or "up", and `/m/../` is the root.
+ */
+export function machineScope(machine: string): string {
+  const segment = /^[A-Za-z0-9_-]+$/.test(machine)
+    ? machine
+    : `~${base64UrlEncode(new TextEncoder().encode(machine))}`;
+  return `/m/${segment}/`;
+}
+
+/** The service worker registrations, one per computer. */
+export interface PushWorkers {
+  /** Register the computer's worker — or find the registration it has. */
+  register(machine: string): Promise<LoaderPushRegistration | undefined>;
+  /** Remove it, and the push subscription it holds. */
+  unregister(machine: string): Promise<void>;
+}
+
+/** The parts of `ServiceWorkerContainer` the registrations use. */
+export interface WorkerContainer {
+  register(script: string, options: { scope: string }): Promise<LoaderPushRegistration>;
+  /**
+   * The registration whose scope **covers** a page at this address — not the
+   * one with this scope: with none for the address, the root's covers it.
+   */
+  getRegistration(
+    clientUrl: string,
+  ): Promise<{ readonly scope: string; unregister(): Promise<boolean> } | undefined>;
+}
+
+/** The registrations in a browser — none where it has no service workers. */
+export function browserPushWorkers(container: WorkerContainer | undefined): PushWorkers {
+  return {
+    async register(machine) {
+      if (!container) return undefined;
+      return container.register(SERVICE_WORKER_URL, { scope: machineScope(machine) });
+    },
+    async unregister(machine) {
+      if (!container) return;
+      const scope = machineScope(machine);
+      const registration = await container.getRegistration(scope);
+      // Only the computer's own: when it has none, the registration that
+      // covers its path is the root's, which stays.
+      if (!registration || new URL(registration.scope).pathname !== scope) return;
+      await registration.unregister();
+    },
+  };
 }

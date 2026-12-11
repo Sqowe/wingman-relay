@@ -20,6 +20,13 @@ describe("the loader's interface", () => {
     expect(loaderApi()).toBe(api);
   });
 
+  it('is found when a loader of version 2 published it', () => {
+    const api = { apiVersion: 2, machines: () => [] };
+    scope[LOADER_API_GLOBAL] = api;
+
+    expect(loaderApi()).toBe(api);
+  });
+
   it('is not found on a page without a loader, or with something else under its name', () => {
     expect(loaderApi()).toBeUndefined();
     scope[LOADER_API_GLOBAL] = 'not an interface';

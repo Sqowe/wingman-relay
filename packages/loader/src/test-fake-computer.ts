@@ -78,6 +78,8 @@ class FakeRoom {
 interface FakePairing {
   secret: Uint8Array;
   approve: boolean;
+  /** The user's answer waits for this — a user who takes their time. */
+  answerAfter?: Promise<void>;
   handlers?: PhoneSocketHandlers;
   chain: Promise<void>;
   key?: RemoteCryptoKey;
@@ -94,7 +96,11 @@ export class FakeComputer {
   /** How many connections the phone opened, pairing included. */
   public connections = 0;
   /** The machine this computer is. */
-  public readonly machine = 'machine-1';
+  public readonly machine: string;
+  /** The app's name it sends with a key, if any. */
+  public readonly appName: string | undefined;
+  /** The computer's name it sends with a key, if any. */
+  public readonly computerName: string | undefined;
   /** The devices that confirmed their key. */
   public readonly confirmations: string[] = [];
 
@@ -102,7 +108,12 @@ export class FakeComputer {
     private readonly _crypto: RemoteCrypto,
     private _deviceId: string,
     private _deviceKey: Uint8Array,
-  ) {}
+    options: { machine?: string; appName?: string; computerName?: string } = {},
+  ) {
+    this.machine = options.machine ?? 'machine-1';
+    this.appName = options.appName;
+    this.computerName = options.computerName;
+  }
 
   /** The device the computer knows — the one a pairing made, once it has. */
   public get deviceId(): string {
@@ -110,10 +121,14 @@ export class FakeComputer {
   }
 
   /** Offer a pairing code: the phone that brings the secret is answered. */
-  public offerPairing(secret: Uint8Array, options: { approve?: boolean } = {}): void {
+  public offerPairing(
+    secret: Uint8Array,
+    options: { approve?: boolean; answerAfter?: Promise<void> } = {},
+  ): void {
     this._pairing = {
       secret,
       approve: options.approve ?? true,
+      ...(options.answerAfter ? { answerAfter: options.answerAfter } : {}),
       chain: Promise.resolve(),
       sendCounter: 0,
       receiveCounter: 0,
@@ -243,6 +258,7 @@ export class FakeComputer {
       );
     };
     if (message.message.t === 'pairRequest') {
+      await pairing.answerAfter;
       if (!pairing.approve) {
         await seal({ t: 'pairRejected', reason: 'refused' });
         return;
@@ -255,6 +271,8 @@ export class FakeComputer {
         machine: this.machine,
         deviceId: this._deviceId,
         deviceKey: base64Encode(this._deviceKey),
+        ...(this.appName !== undefined ? { appName: this.appName } : {}),
+        ...(this.computerName !== undefined ? { computerName: this.computerName } : {}),
       });
       return;
     }
@@ -331,6 +349,21 @@ export class FakeComputer {
       }
     }
   }
+}
+
+/**
+ * Several computers behind one relay: every connection reaches the computer
+ * its address names (`?machine=`), and one that names none of them is
+ * closed as a machine that is offline.
+ */
+export function fakeNetwork(computers: readonly FakeComputer[]): PhoneSocketFactory {
+  return (url, handlers) => {
+    const machine = new URL(url).searchParams.get('machine');
+    const computer = computers.find((one) => one.machine === machine);
+    if (computer) return computer.connect(url, handlers);
+    setTimeout(() => handlers.onClose(4503, 'no such machine'), 0);
+    return { send: () => false, close: () => undefined };
+  };
 }
 
 /** The page's opening on a pairing channel: its nonce. */

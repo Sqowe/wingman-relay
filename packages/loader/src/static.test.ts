@@ -85,4 +85,30 @@ describe("the loader's static files", () => {
       expect(files).toContain(icon.src.replace(/^\//, ''));
     }
   });
+
+  it('name the web app Sqowe Remote, on the Home Screen as well', () => {
+    const manifest = JSON.parse(readFileSync(path.join(staticDir, 'manifest.webmanifest'), 'utf8'));
+
+    expect(manifest.name).toBe('Sqowe Remote');
+    expect(manifest.short_name).toBe('Sqowe Remote');
+    expect(html).toContain('<title>Sqowe Remote</title>');
+    expect(html).toContain('<meta name="apple-mobile-web-app-title" content="Sqowe Remote" />');
+    expect(html).not.toMatch(/Wingman/);
+  });
+
+  it('have opaque icons of the sizes they say', () => {
+    // An iPhone fills the transparent parts of a Home Screen icon with black.
+    const manifest = JSON.parse(readFileSync(path.join(staticDir, 'manifest.webmanifest'), 'utf8'));
+    for (const icon of manifest.icons as Array<{ src: string; sizes: string }>) {
+      const png = readFileSync(path.join(staticDir, icon.src.replace(/^\//, '')));
+      // The IHDR chunk: width and height, then bit depth and colour type.
+      expect(png.subarray(1, 4).toString('latin1')).toBe('PNG');
+      const width = png.readUInt32BE(16);
+      const height = png.readUInt32BE(20);
+      const colourType = png[25];
+      expect(`${width}x${height}`, icon.src).toBe(icon.sizes);
+      // 2: RGB, no alpha; 0: grey, no alpha.
+      expect([0, 2], icon.src).toContain(colourType);
+    }
+  });
 });

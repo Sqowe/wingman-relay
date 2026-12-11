@@ -6,6 +6,53 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added — the Sqowe remote kit, stage K3, step 3: loader 2, Sqowe Remote
+
+The phone's page keeps a pairing for every computer it is paired with, and is
+called Sqowe Remote. It is built here; the relay serves it from step 4.
+
+- **Several pairings.** One per computer, kept under its machine id as
+  loader 1 kept its only one — so a phone paired today keeps its pairing.
+  Pairing a computer again replaces its pairing and no other. A pairing keeps
+  the app's and the computer's names when the host sends them; one made
+  before loader 2 is shown as Sqowe Wingman. While another computer is
+  paired — from the list, or from a pairing link — the computers paired
+  already stay connected, and every way out of the pairing leads back to
+  them.
+- **A connection to every computer, one UI at a time.** The page opens the
+  computer the address names, else the only one; with several and none
+  named, it shows the list of the computers — with each one's state and the
+  number of questions waiting in it (`waiting`). Another computer, or the
+  list, is reached by starting the page again there. New addresses:
+  `#machine=<id>`, `#machine=<id>&room=<id>`, `#machine=<id>&rooms`,
+  `#machines`; loader 1's `#room=<id>` and `#rooms` keep working while the
+  phone has one pairing.
+- **On screen, per computer.** The page tells a computer it is on screen
+  only while its UI — or the list — is shown, so that a question in another
+  computer still reaches the phone as a push.
+- **A service worker for every computer**, registered under its own scope
+  (`/m/<machine>/`; an id that is not letters, digits, `-` and `_` is
+  encoded, so that no scope can be read as the root) besides the page's own
+  at the root, so that every computer's push subscription, made with its own
+  key, has a registration of its own. Forgetting a computer removes its
+  registration — only that one, never the root's that covers its path — and
+  after any registration of it still under way.
+- **The UIs are kept per computer** — the two each paired computer used
+  last — so that one app's UIs do not push another's out. A UI kept by
+  loader 1 counts as every computer's until one of them uses it again. The
+  store's rules are tested on the IndexedDB store too, over `fake-indexeddb`
+  (a new dev dependency of the loader package).
+- **The interface for an app's UI is version 2** (`loader-api`): the
+  computers (`machines()`, `onMachines()`), the way to another one or to the
+  list (`openMachine()`), and this computer's own registration for push
+  (`pushRegistration()`). `forget()` forgets the open computer only. The new
+  members are optional in the type, so that a UI checks for them.
+- **Sqowe Remote**: the web app's name, its title and its texts, which no
+  longer name VS Code or Wingman; a new icon, made opaque (an iPhone fills a
+  transparent Home Screen icon with black) and placed on white; the purple
+  of the icon's ring as the page's colour.
+- `LOADER_VERSION` is 2. The loader has 139 tests, the protocol package 623.
+
 ### Added — the Sqowe remote kit, stage K3, step 2: what loader 2 needs from the protocol
 
 What a phone paired with several computers needs to hear from them. Every

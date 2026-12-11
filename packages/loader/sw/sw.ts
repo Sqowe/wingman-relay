@@ -3,11 +3,13 @@
  *
  * It does one thing: show a push notification, and open the room it is
  * about when it is tapped (design doc §9). It caches nothing — the loader
- * always comes fresh from the relay, and the UI comes from the extension.
+ * always comes fresh from the relay, and the UI comes from the host app.
  *
- * The worker is copied into each user's relay and updated rarely, so it is
- * written for the push format now, before the extension sends it (stage 6):
- * a relay should not have to be updated twice. What a message says, and
+ * The worker is served by each user's relay and updated rarely, so it was
+ * written for the push format before the host app sent it (stage 6): a
+ * relay should not have to be updated twice. Loader 2 registers it once at
+ * the root and once for every paired computer (`platform.ts`); the same file
+ * serves them all. What a message says, and
  * where a tap may lead, is read by `src/push-notice.ts`, which the
  * tests cover; this file only wires the browser's events to it.
  *

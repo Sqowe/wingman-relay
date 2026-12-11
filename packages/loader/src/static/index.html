@@ -7,7 +7,7 @@
       without headers of its own, so the policy is here.
 
       - Scripts and styles come from the relay or from blob: URLs — the UI the
-        extension sends is checked against its hash and run from blob: URLs.
+        host app sends is checked against its hash and run from blob: URLs.
         Nothing inline, nothing from anywhere else.
       - connect-src: the page connects back to its own relay only (the
         loader's code says so); 'self' does not cover wss: in every browser,
@@ -24,15 +24,15 @@
     <meta name="referrer" content="no-referrer" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light dark" />
-    <meta name="theme-color" content="#5b436e" />
+    <meta name="theme-color" content="#6b4f99" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-title" content="Wingman" />
+    <meta name="apple-mobile-web-app-title" content="Sqowe Remote" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/png" href="/icon-192.png" />
     <link rel="apple-touch-icon" href="/icon-192.png" />
-    <title>Wingman</title>
+    <title>Sqowe Remote</title>
     <script src="/loader.js" defer></script>
   </head>
   <body>

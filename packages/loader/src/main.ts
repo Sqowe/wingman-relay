@@ -2,7 +2,7 @@
  * The loader's entry — `loader.js`, the script the relay's page runs.
  *
  * It checks that the page may run here at all, puts its own stylesheet in,
- * wires the browser into the loader (`loader-app.ts`), and starts it.
+ * hands the browser to the loader (`loader-app.ts`), and starts it.
  */
 
 import css from './loader.css?inline';
@@ -12,18 +12,26 @@ import {
   type PhoneSocketFactory,
   type RemoteCrypto,
 } from '@sqowe/remote-protocol';
+import { addressOf } from './address';
 import { LoaderApp } from './loader-app';
 import { IndexedDbStore } from './storage';
 import { DomView, showFramed, showUnsupported } from './view';
 import {
+  SERVICE_WORKER_URL,
   browserGunzip,
+  browserPushWorkers,
   guessDeviceName,
   pageKind,
   restartOnFragmentChange,
   runUi,
 } from './platform';
 
-/** The key the last opened room is remembered under. */
+/**
+ * The key the room opened last on a computer is remembered under. Loader 1
+ * knew one computer and kept one room, under the key alone: it is read when
+ * a computer has none of its own — a room of another computer is simply not
+ * found among its rooms.
+ */
 const LAST_ROOM_KEY = 'wingman.lastRoom';
 
 function boot(): void {
@@ -62,12 +70,7 @@ function boot(): void {
       hash: () => location.hash,
       clearHash: () => history.replaceState(null, '', location.pathname + location.search),
       restart: (target) => {
-        const hash =
-          target === undefined
-            ? ''
-            : 'list' in target
-              ? '#rooms'
-              : `#room=${encodeURIComponent(target.room)}`;
+        const hash = addressOf(target);
         if (location.pathname === '/') {
           // The same page: a change of the fragment alone loads nothing, so
           // the address is rewritten and the page loaded again.
@@ -97,24 +100,29 @@ function boot(): void {
       return kind.ios && !kind.installed;
     },
     lastRoom: {
-      get: () => {
+      get: (machine) => {
         try {
-          return localStorage.getItem(LAST_ROOM_KEY) ?? undefined;
+          return (
+            localStorage.getItem(`${LAST_ROOM_KEY}.${machine}`) ??
+            localStorage.getItem(LAST_ROOM_KEY) ??
+            undefined
+          );
         } catch {
           return undefined;
         }
       },
-      set: (room) => {
+      set: (machine, room) => {
         try {
-          localStorage.setItem(LAST_ROOM_KEY, room);
+          localStorage.setItem(`${LAST_ROOM_KEY}.${machine}`, room);
         } catch {
           // Not remembered: the next start shows the list.
         }
       },
     },
+    workers: browserPushWorkers('serviceWorker' in navigator ? navigator.serviceWorker : undefined),
     visible: () => document.visibilityState === 'visible',
     now: () => Date.now(),
-    log: (line) => console.info(`[wingman] ${line}`),
+    log: (line) => console.info(`[sqowe-remote] ${line}`),
   });
 
   restartOnFragmentChange(window, () => location.reload());
@@ -123,9 +131,13 @@ function boot(): void {
   });
   window.addEventListener('online', () => loader.onOnline());
 
+  // The page's own registration, at the root: a UI before version 2 of the
+  // loader's interface subscribes through it (`navigator.serviceWorker.ready`),
+  // and WebKit ties it to `window.pushManager`. Every computer has a
+  // registration of its own besides (`platform.ts`).
   if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch((err: unknown) => {
-      console.info(`[wingman] the service worker was not registered: ${String(err)}`);
+    navigator.serviceWorker.register(SERVICE_WORKER_URL, { scope: '/' }).catch((err: unknown) => {
+      console.info(`[sqowe-remote] the service worker was not registered: ${String(err)}`);
     });
   }
 

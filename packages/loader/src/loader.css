@@ -9,7 +9,7 @@
   --loader-card: #ffffff;
   --loader-fg: #1f1b24;
   --loader-muted: #5c566a;
-  --loader-accent: #5b436e;
+  --loader-accent: #6b4f99;
   --loader-accent-fg: #ffffff;
   --loader-border: #ddd8e4;
   --loader-error: #b3261e;
@@ -22,7 +22,7 @@
     --loader-card: #1f1c24;
     --loader-fg: #ece8f2;
     --loader-muted: #a7a0b3;
-    --loader-accent: #9a7cb3;
+    --loader-accent: #a58fd3;
     --loader-accent-fg: #ffffff;
     --loader-border: #34303b;
     --loader-error: #f2b8b5;
@@ -209,4 +209,97 @@ body {
   .loader-spinner {
     animation: none;
   }
+}
+
+/* The list of the computers. */
+
+.loader-machines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.loader-machine {
+  border: 1px solid var(--loader-border);
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+}
+
+.loader-machine-open {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  text-align: left;
+  padding: 12px 14px;
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+}
+
+.loader-machine-names {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+
+.loader-machine-title {
+  font-weight: 600;
+}
+
+.loader-machine-subtitle,
+.loader-machine-status {
+  color: var(--loader-muted);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.loader-machine-problem .loader-machine-status {
+  color: var(--loader-error);
+}
+
+.loader-badge {
+  min-width: 24px;
+  height: 24px;
+  padding: 0 7px;
+  box-sizing: border-box;
+  border-radius: 12px;
+  background: var(--loader-accent);
+  color: var(--loader-accent-fg);
+  font-size: 14px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.loader-machine-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px 12px;
+  justify-content: flex-end;
+}
+
+.loader-machine-actions .loader-button {
+  min-height: 40px;
+  padding: 8px 12px;
+}
+
+.loader-machine-question {
+  flex: 1;
+  color: var(--loader-muted);
+  font-size: 14px;
+}
+
+.loader-button-danger {
+  color: var(--loader-error);
+  border-color: var(--loader-error);
 }

@@ -13,6 +13,7 @@
   "devDependencies": {
     "@sqowe/remote-protocol": "*",
     "@types/node": "^24",
+    "fake-indexeddb": "^6.2.9",
     "jsdom": "^28.1.0",
     "jsqr": "1.4.0",
     "typescript": "5.5.3",

@@ -14,6 +14,31 @@ import {
 } from '@sqowe/remote-protocol';
 import { startScanner, type Scanner } from './scanner';
 
+/** The web app's name — the page every Sqowe app's phone UI runs in. */
+export const APP_NAME = 'Sqowe Remote';
+
+/** A computer on the list. */
+export interface MachineRow {
+  machine: string;
+  /** The app's name — "Sqowe Wingman". */
+  title: string;
+  /** The computer's name, when the pairing gave it. */
+  subtitle?: string;
+  /** How the connection stands, in a few words. */
+  status: string;
+  tone: 'ready' | 'waiting' | 'problem';
+  /** How many questions wait — shown when there are any. */
+  waiting: number;
+  onOpen: () => void;
+  onForget: () => void;
+}
+
+/** A button of a screen. */
+export interface ScreenAction {
+  label: string;
+  run: () => void;
+}
+
 /** A screen of the loader. */
 export type Screen =
   | { kind: 'hidden' }
@@ -24,6 +49,8 @@ export type Screen =
       error?: string;
       /** A link was scanned or pasted. */
       onLink: (text: string) => void;
+      /** Back to the list — when the phone is paired with a computer already. */
+      onBack?: () => void;
     }
   | {
       kind: 'name';
@@ -40,7 +67,17 @@ export type Screen =
       tone: 'progress' | 'waiting' | 'error';
       title: string;
       detail?: string;
-      action?: { label: string; run: () => void };
+      action?: ScreenAction;
+      /** A second, quieter button — to the list of the computers, say. */
+      secondary?: ScreenAction;
+    }
+  | {
+      /** The computers the phone is paired with. */
+      kind: 'machines';
+      machines: MachineRow[];
+      /** Something that happened to one of them — one that unpaired the phone. */
+      notice?: string;
+      onPair: () => void;
     };
 
 /** Where the loader shows its screens. */
@@ -84,6 +121,9 @@ export class DomView implements LoaderView {
       case 'status':
         this._status(card, screen);
         break;
+      case 'machines':
+        this._machines(card, screen);
+        break;
     }
     this._root.append(card);
   }
@@ -95,7 +135,7 @@ export class DomView implements LoaderView {
       el(
         'p',
         '',
-        'In VS Code, run "Wingman: Pair a Phone". Then scan the code it shows, or paste its link.',
+        'On your computer, start pairing a phone in the app. Then scan the code it shows, or paste its link.',
       ),
     );
     if (screen.error) card.append(el('p', 'loader-error', screen.error));
@@ -128,6 +168,13 @@ export class DomView implements LoaderView {
       if (input.value.trim()) screen.onLink(input.value);
     });
     card.append(form);
+
+    if (screen.onBack) {
+      const back = button('Back to your computers', 'secondary');
+      const onBack = screen.onBack;
+      back.addEventListener('click', () => onBack());
+      card.append(back);
+    }
   }
 
   private _name(card: HTMLElement, screen: Extract<Screen, { kind: 'name' }>): void {
@@ -135,14 +182,18 @@ export class DomView implements LoaderView {
     if (screen.iosTab) card.append(iosHint());
     if (screen.replacing) {
       card.append(
-        el('p', 'loader-note', 'This phone is paired already. Pairing it again replaces that pairing.'),
+        el(
+          'p',
+          'loader-note',
+          'This phone is paired with this computer already. Pairing it again replaces that pairing.',
+        ),
       );
     }
     card.append(
       el(
         'p',
         '',
-        'VS Code shows this name when it asks you to approve the phone, and in its list of devices.',
+        'The computer shows this name when it asks you to approve the phone, and in its list of devices.',
       ),
     );
     const form = el('form', 'loader-form') as HTMLFormElement;
@@ -181,7 +232,7 @@ export class DomView implements LoaderView {
         'h1',
         '',
         screen.step === 'waiting'
-          ? 'Approve the phone in VS Code'
+          ? 'Approve the phone on your computer'
           : screen.step === 'keeping'
             ? 'Keeping the key…'
             : 'Connecting…',
@@ -192,7 +243,7 @@ export class DomView implements LoaderView {
         el(
           'p',
           '',
-          'VS Code is asking whether to pair this phone. A paired phone can read the ' +
+          'The computer is asking whether to pair this phone. A paired phone can read the ' +
             'conversation, send prompts, stop the agent, and answer its questions — ' +
             'including allowing commands to run on the computer.',
         ),
@@ -213,6 +264,23 @@ export class DomView implements LoaderView {
       run.addEventListener('click', () => action.run());
       card.append(run);
     }
+    if (screen.secondary) {
+      const secondary = screen.secondary;
+      const run = button(secondary.label, 'secondary');
+      run.addEventListener('click', () => secondary.run());
+      card.append(run);
+    }
+  }
+
+  private _machines(card: HTMLElement, screen: Extract<Screen, { kind: 'machines' }>): void {
+    card.append(el('h1', '', 'Your computers'));
+    if (screen.notice) card.append(el('p', 'loader-note', screen.notice));
+    const list = el('ul', 'loader-machines');
+    for (const row of screen.machines) list.append(machineRow(row));
+    card.append(list);
+    const pair = button('Pair another computer', 'secondary');
+    pair.addEventListener('click', () => screen.onPair());
+    card.append(pair);
   }
 
   private async _startScanner(
@@ -258,7 +326,7 @@ export class DomView implements LoaderView {
         el(
           'p',
           'loader-error',
-          'The camera could not be used. Paste the link instead — VS Code shows it under the code.',
+          'The camera could not be used. Paste the link instead — the computer shows it under the code.',
         ),
       );
       onStopped();
@@ -283,7 +351,7 @@ export class DomView implements LoaderView {
 /** The page is shown inside another page: it does not run there. */
 export function showFramed(root: HTMLElement): void {
   root.replaceChildren(
-    el('main', 'loader-card', 'Wingman does not run inside another page. Open it on its own.'),
+    el('main', 'loader-card', `${APP_NAME} does not run inside another page. Open it on its own.`),
   );
 }
 
@@ -292,7 +360,7 @@ export function showUnsupported(root: HTMLElement, missing: string): void {
   const card = el('main', 'loader-card');
   card.append(
     brand(),
-    el('h1', '', 'This browser cannot run Wingman'),
+    el('h1', '', `This browser cannot run ${APP_NAME}`),
     el(
       'p',
       '',
@@ -305,13 +373,13 @@ export function showUnsupported(root: HTMLElement, missing: string): void {
 function iosHint(): HTMLElement {
   const hint = el('div', 'loader-hint');
   hint.append(
-    el('strong', '', 'Add Wingman to your Home Screen first.'),
+    el('strong', '', `Add ${APP_NAME} to your Home Screen first.`),
     el(
       'p',
       '',
       'On an iPhone the Home Screen app keeps its own storage: a phone paired here, in ' +
         'Safari, is not paired in the app — and notifications only reach the app. Tap Share, ' +
-        'then "Add to Home Screen", open Wingman from there, and pair inside it.',
+        `then "Add to Home Screen", open ${APP_NAME} from there, and pair inside it.`,
     ),
   );
   return hint;
@@ -324,8 +392,50 @@ function brand(): HTMLElement {
   icon.alt = '';
   icon.width = 40;
   icon.height = 40;
-  brand.append(icon, el('span', '', 'Wingman'));
+  brand.append(icon, el('span', '', APP_NAME));
   return brand;
+}
+
+/**
+ * One computer of the list: open it with a tap, or forget it — after a
+ * second tap that says so, because a computer forgotten by mistake has to be
+ * paired again.
+ */
+function machineRow(row: MachineRow): HTMLElement {
+  const item = el('li', `loader-machine loader-machine-${row.tone}`);
+  const open = document.createElement('button');
+  open.type = 'button';
+  open.className = 'loader-machine-open';
+  const names = el('span', 'loader-machine-names');
+  names.append(el('span', 'loader-machine-title', row.title));
+  if (row.subtitle) names.append(el('span', 'loader-machine-subtitle', row.subtitle));
+  names.append(el('span', 'loader-machine-status', row.status));
+  open.append(names);
+  if (row.waiting > 0) {
+    const badge = el('span', 'loader-badge', String(row.waiting));
+    badge.setAttribute(
+      'aria-label',
+      row.waiting === 1 ? '1 question waits' : `${row.waiting} questions wait`,
+    );
+    open.append(badge);
+  }
+  open.addEventListener('click', () => row.onOpen());
+
+  const actions = el('div', 'loader-machine-actions');
+  const ask = (): void => {
+    const sure = button('Forget', 'secondary');
+    sure.classList.add('loader-button-danger');
+    sure.addEventListener('click', () => row.onForget());
+    const keep = button('Keep', 'secondary');
+    keep.addEventListener('click', () => actions.replaceChildren(forget));
+    actions.replaceChildren(el('span', 'loader-machine-question', 'Forget this computer?'), sure, keep);
+  };
+  const forget = button('Forget', 'secondary');
+  forget.addEventListener('click', ask);
+  actions.append(forget);
+
+  item.append(open, actions);
+  return item;
 }
 
 function button(label: string, kind: 'primary' | 'secondary'): HTMLButtonElement {
