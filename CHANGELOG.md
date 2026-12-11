@@ -6,6 +6,19 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added — the Sqowe remote kit, stage K5: the first publish
+
+`@sqowe/remote-protocol@0.1.0` is on npm, public:
+<https://www.npmjs.com/package/@sqowe/remote-protocol>.
+
+- The four entries — the protocol, the envelope, the host side and the test
+  tools — install from the registry; a phone UI that imports the main entry
+  bundles nothing else. Checked from a clean project: all four import in
+  Node, and a consumer's `tsc` with `skipLibCheck` off passes under
+  `NodeNext` and under the old `node` resolution.
+- Published from a clean tree at `ac849de`, through npm's staged publishing:
+  the registry holds the placeholder version `0.0.0-stage` beside `0.1.0`.
+
 ### Added — the Sqowe remote kit, stage K5, preparation: the package is ready to publish
 
 `@sqowe/remote-protocol` can be published to npm as it is; the first publish is
