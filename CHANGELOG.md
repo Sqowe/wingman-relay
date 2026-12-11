@@ -41,6 +41,8 @@ moved in from the extension, as `@sqowe/remote-protocol/host`:
   types and the host side and test tools with them. Its build info lives beside
   the package, outside the published `dist/`.
 - New: `AI_REMOTE_PROTOCOL.md`, the package's coding rules.
+- **`loader-api`'s own tests** (2), which stage K1 left in the extension's
+  webview, moved in beside their module. The package has 588.
 
 ### Changed — the Sqowe remote kit, stage K1
 
