@@ -75,6 +75,8 @@ async function startHost(options: {
   approve?: (name: string) => Promise<boolean>;
   lifetimeMs?: number;
   confirmTimeoutMs?: number;
+  appName?: string;
+  computerName?: string;
 } = {}): Promise<{ store: DeviceStore; cards: PairingCard[]; begin: () => Promise<string> }> {
   relay = await MockRelay.start({ token: TOKEN });
   const store = new DeviceStore(makeSecrets());
@@ -100,6 +102,8 @@ async function startHost(options: {
   pairingRef = new PairingManager({
     crypto,
     machine: MACHINE,
+    ...(options.appName !== undefined ? { appName: options.appName } : {}),
+    ...(options.computerName !== undefined ? { computerName: options.computerName } : {}),
     relayUrl: relay.httpBaseUrl,
     store,
     announceDevices: () => session?.announceDevices() ?? false,
@@ -196,6 +200,32 @@ describe("the phone's pairing", () => {
     expect(stored?.name).toBe('iPhone Safari');
     // The host has the phone's confirmation: the card says so.
     await waitUntil(() => host.cards.some((card) => card.status === 'approved'), 'the pairing');
+  });
+
+  it("keeps the app's and the computer's names with its key", async () => {
+    const host = await startHost({ appName: 'Sqowe Pilot', computerName: 'MacBook' });
+    const link = await host.begin();
+    const keys: PhoneKeys = { kept: new Map(), discarded: [] };
+
+    const outcome = await phoneFor(link, { keys }).run();
+
+    if (outcome.kind !== 'paired') throw new Error('not paired');
+    const kept = keys.kept.get(outcome.deviceId);
+    expect(kept?.appName).toBe('Sqowe Pilot');
+    expect(kept?.computerName).toBe('MacBook');
+  });
+
+  it('keeps no names when the host sent none', async () => {
+    const host = await startHost();
+    const link = await host.begin();
+    const keys: PhoneKeys = { kept: new Map(), discarded: [] };
+
+    const outcome = await phoneFor(link, { keys }).run();
+
+    if (outcome.kind !== 'paired') throw new Error('not paired');
+    const kept = keys.kept.get(outcome.deviceId);
+    expect(kept && 'appName' in kept).toBe(false);
+    expect(kept && 'computerName' in kept).toBe(false);
   });
 
   it('is refused when the user says no, and keeps nothing', async () => {

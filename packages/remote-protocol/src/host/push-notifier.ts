@@ -37,6 +37,11 @@ export interface PushNotifierOptions {
   sender: PushSender;
   /** The room this window opened. */
   room: string;
+  /**
+   * The machine this window belongs to — named in the notice's link, so that
+   * a page paired with several computers opens the right one.
+   */
+  machine?: string;
   /** The room's display name, read when a notice is built. */
   roomName: () => string | undefined;
   /** The relay's base URL, normalised. */
@@ -173,6 +178,7 @@ export class PushNotifier {
     const notice = buildPushNotice({
       kind,
       room: options.room,
+      ...(options.machine !== undefined ? { machine: options.machine } : {}),
       roomName: options.roomName(),
       relayBase: options.relayBase,
       wording: options.wording,

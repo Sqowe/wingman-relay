@@ -328,6 +328,57 @@ describe("the phone's client, against a hand-made host", () => {
     expect(other[0]).toEqual({ t: 'pushKey', key: 'BASE64' });
   });
 
+  it("keeps the host's count of waiting questions on the room, and does not pass it to the UI", async () => {
+    const { host, rooms, other } = await start();
+    await answerGreeting(host);
+    await waitUntil(() => rooms()[0]?.state === 'ready', 'the room');
+    expect(rooms()[0]?.waiting).toBeUndefined();
+
+    await host.send({ t: 'waiting', questions: 2 });
+    await waitUntil(() => rooms()[0]?.waiting === 2, 'the count');
+    await host.send({ t: 'waiting', questions: 0 });
+    await waitUntil(() => rooms()[0]?.waiting === 0, 'the count going down');
+
+    expect(other).toEqual([]);
+  });
+
+  it('forgets the count when the session with the window starts over', async () => {
+    const { client, host, rooms } = await start();
+    await answerGreeting(host);
+    await waitUntil(() => rooms()[0]?.state === 'ready', 'the room');
+    await host.send({ t: 'waiting', questions: 3 });
+    await waitUntil(() => rooms()[0]?.waiting === 3, 'the count');
+
+    // Leaving the open room starts its session over: the host lists it
+    // anew, and says its count again after the new greeting.
+    client.openRoom(ROOM);
+    client.openRoom(undefined);
+
+    expect(rooms()[0]?.state).toBe('connecting');
+    expect(rooms()[0]?.waiting).toBeUndefined();
+  });
+
+  it('shows no count for a window that cannot be used', async () => {
+    const { host, rooms } = await start();
+    await answerGreeting(host);
+    await waitUntil(() => rooms()[0]?.state === 'ready', 'the room');
+    await host.send({ t: 'waiting', questions: 3 });
+    await waitUntil(() => rooms()[0]?.waiting === 3, 'the count');
+
+    await host.send({ t: 'versionNotice', code: 'update-relay', message: 'Update your relay.' });
+
+    await waitUntil(() => rooms()[0]?.state === 'failed', 'the failure');
+    expect(rooms()[0]?.waiting).toBeUndefined();
+  });
+
+  it('does not let the UI send a count of its own', async () => {
+    const { client, host, rooms } = await start();
+    await answerGreeting(host);
+    await waitUntil(() => rooms()[0]?.state === 'ready', 'the room');
+
+    expect(await client.sendInner(ROOM, { t: 'waiting', questions: 1 })).toBe(false);
+  });
+
   it("passes push's messages between the UI and the host as they are — as the loader in the relays does", async () => {
     const { client, host, rooms, other } = await start();
     await answerGreeting(host);

@@ -92,6 +92,13 @@ export const REMOTE_MAX_DEVICE_NAME_CHARS = 64;
 export const REMOTE_MAX_BATCH_MESSAGES = 10_000;
 
 /**
+ * The most questions a {@link RemoteWaiting} may count.
+ *
+ * A room with more is a bug, and a number on a badge needs no more digits.
+ */
+export const REMOTE_MAX_WAITING_QUESTIONS = 10_000;
+
+/**
  * The characters a device name may not carry.
  *
  * The name is the phone's own word about itself, and VS Code shows it in the
@@ -123,6 +130,29 @@ export function isValidDeviceName(name: unknown): name is string {
     name.trim().length > 0 &&
     !FORBIDDEN_NAME_CHARS.test(name)
   );
+}
+
+/** {@link FORBIDDEN_NAME_CHARS}, for replacing every one of them. */
+const FORBIDDEN_NAME_CHARS_ALL = new RegExp(FORBIDDEN_NAME_CHARS.source, 'g');
+
+/**
+ * A name the host gives the phone to show — the app's, the computer's —
+ * made fit for the rule of {@link isValidDeviceName}.
+ *
+ * The characters that rule refuses become spaces, every run of white space
+ * becomes one space, and the name is cut to
+ * {@link REMOTE_MAX_DEVICE_NAME_CHARS} without splitting a character in two.
+ * `undefined` when nothing is left to show.
+ */
+export function toDisplayName(name: string): string | undefined {
+  const clean = name.replace(FORBIDDEN_NAME_CHARS_ALL, ' ').replace(/\s+/g, ' ').trim();
+  let cut = '';
+  for (const char of clean) {
+    if (cut.length + char.length > REMOTE_MAX_DEVICE_NAME_CHARS) break;
+    cut += char;
+  }
+  cut = cut.trimEnd();
+  return isValidDeviceName(cut) ? cut : undefined;
 }
 
 // ─── Cleartext handshake ─────────────────────────────────────────────────────
@@ -390,6 +420,22 @@ export interface RemoteDeviceRevoked {
 }
 
 /**
+ * How many questions wait for an answer in this room — host to phone.
+ *
+ * App-neutral on purpose: the loader does not read an app's own messages
+ * (`loader-api.ts`), yet it shows a computer whose UI is not the one running
+ * with a badge of its waiting questions. The host sends the number right
+ * after the greeting's answer and whenever it changes — and only to a loader
+ * that reads it (`REMOTE_LOADER_WAITING_VERSION` of the host side): an older
+ * page hands a message it does not know to the UI.
+ */
+export interface RemoteWaiting {
+  t: 'waiting';
+  /** The number of questions, from 0 to {@link REMOTE_MAX_WAITING_QUESTIONS}. */
+  questions: number;
+}
+
+/**
  * A Wingman host → webview message, carried to the phone unchanged.
  *
  * The payload is **opaque** here: this layer checks that it is a message of
@@ -443,6 +489,7 @@ export type RemoteInnerMessage =
   | RemotePushStatus
   | RemoteVersionNotice
   | RemoteDeviceRevoked
+  | RemoteWaiting
   | RemoteHostPayload
   | RemoteHostBatch
   | RemoteClientPayload;
@@ -470,6 +517,18 @@ export interface RemotePairAccepted {
   deviceId: string;
   /** The 32-byte device key, base64. */
   deviceKey: string;
+  /**
+   * The host app's name — "Sqowe Wingman", say — so that a phone paired with
+   * several computers can tell its pairings apart. The rule of a device name
+   * ({@link isValidDeviceName}); the host makes it fit with
+   * {@link toDisplayName}.
+   *
+   * Optional, and safe to send to any page: a page before loader 2 keeps
+   * only the fields it knows of this message, and ignores the rest.
+   */
+  appName?: string;
+  /** The computer's name, under the same rule. */
+  computerName?: string;
 }
 
 /**
@@ -765,6 +824,12 @@ export function parseRemoteInnerMessage(raw: unknown): RemoteInnerParseResult {
     case 'deviceRevoked':
       return { ok: true, message: { t } };
 
+    case 'waiting':
+      if (!isCount(raw['questions'], 0, REMOTE_MAX_WAITING_QUESTIONS)) {
+        return { ok: false, reason: 'waiting: invalid questions' };
+      }
+      return { ok: true, message: { t, questions: raw['questions'] } };
+
     case 'hostMessage':
       // The payload is opaque here — only that it is a message of some kind
       // is checked; the consumer validates its fields.
@@ -923,7 +988,7 @@ export function parseRemotePairMessage(raw: unknown): RemotePairParseResult {
       }
       return { ok: true, message: { t, deviceId: raw['deviceId'] } };
 
-    case 'pairAccepted':
+    case 'pairAccepted': {
       if (!isShortString(raw['machine'], 128)) {
         return { ok: false, reason: 'pairAccepted: invalid machine' };
       }
@@ -934,6 +999,14 @@ export function parseRemotePairMessage(raw: unknown): RemotePairParseResult {
       if (!isBase64(raw['deviceKey'], 44) || decodedLengthOf(raw['deviceKey']) !== 32) {
         return { ok: false, reason: 'pairAccepted: invalid deviceKey' };
       }
+      const appName = raw['appName'];
+      if (appName !== undefined && !isValidDeviceName(appName)) {
+        return { ok: false, reason: 'pairAccepted: invalid appName' };
+      }
+      const computerName = raw['computerName'];
+      if (computerName !== undefined && !isValidDeviceName(computerName)) {
+        return { ok: false, reason: 'pairAccepted: invalid computerName' };
+      }
       return {
         ok: true,
         message: {
@@ -941,8 +1014,11 @@ export function parseRemotePairMessage(raw: unknown): RemotePairParseResult {
           machine: raw['machine'],
           deviceId: raw['deviceId'],
           deviceKey: raw['deviceKey'],
+          ...(appName !== undefined ? { appName } : {}),
+          ...(computerName !== undefined ? { computerName } : {}),
         },
       };
+    }
 
     case 'pairRejected':
       if (raw['reason'] !== 'refused' && raw['reason'] !== 'expired') {

@@ -8,12 +8,14 @@ import {
   REMOTE_MAX_BATCH_MESSAGES,
   REMOTE_MAX_DEVICE_NAME_CHARS,
   REMOTE_MAX_PARTS,
+  REMOTE_MAX_WAITING_QUESTIONS,
   REMOTE_PART_BYTES,
   parseRemoteHandshakeMessage,
   parseRemoteInnerMessage,
   parseRemotePairHandshakeMessage,
   parseRemotePairMessage,
   isValidDeviceName,
+  toDisplayName,
   type RemoteInnerMessage,
   type RemotePairMessage,
 } from './remote-messages.js';
@@ -327,6 +329,7 @@ describe('message unions', () => {
       { t: 'pushStatus', subscribed: false },
       { t: 'versionNotice', code: 'update-relay', message: 'x' },
       { t: 'deviceRevoked' },
+      { t: 'waiting', questions: 2 },
       { t: 'hostMessage', message: { type: 'ready' } as never },
       { t: 'clientMessage', message: { type: 'ready' } as never },
     ];
@@ -506,10 +509,83 @@ describe('parseRemotePairMessage', () => {
     expect(parseRemotePairMessage({ t: 'pairRejected', reason: 'busy' }).ok).toBe(false);
   });
 
+  it("keeps the app's and the computer's names that come with the key", () => {
+    const accepted = {
+      t: 'pairAccepted',
+      machine: 'm1',
+      deviceId: 'd1',
+      deviceKey: key,
+      appName: 'Sqowe Wingman',
+      computerName: 'MacBook',
+    };
+    expect(parseRemotePairMessage(accepted)).toEqual({ ok: true, message: accepted });
+    // Each is optional on its own.
+    const appOnly = { t: 'pairAccepted', machine: 'm1', deviceId: 'd1', deviceKey: key, appName: 'Sqowe Pilot' };
+    expect(parseRemotePairMessage(appOnly)).toEqual({ ok: true, message: appOnly });
+  });
+
+  it('refuses a name with the key that a device name could not be', () => {
+    // The same rule as the phone's own name: the page shows these names.
+    for (const name of ['', '   ', 'x'.repeat(REMOTE_MAX_DEVICE_NAME_CHARS + 1), 'Mac\nBook', 'Mac\u202EBook', 7]) {
+      for (const field of ['appName', 'computerName']) {
+        const message = { t: 'pairAccepted', machine: 'm1', deviceId: 'd1', deviceKey: key, [field]: name };
+        expect(parseRemotePairMessage(message).ok, `${field}: ${JSON.stringify(name)}`).toBe(false);
+      }
+    }
+  });
+
   it('keeps the two channels apart', () => {
     // A device session never accepts a pairing message, and a pairing
     // channel never accepts anything else.
     expect(parseRemoteInnerMessage({ t: 'pairRequest', name: 'x' }).ok).toBe(false);
     expect(parseRemotePairMessage({ t: 'hello', protocolVersion: 1, loaderVersion: '1', visible: true }).ok).toBe(false);
+  });
+});
+
+describe('the count of waiting questions', () => {
+  it('is a whole number from none to the bound', () => {
+    for (const questions of [0, 1, REMOTE_MAX_WAITING_QUESTIONS]) {
+      expect(parseRemoteInnerMessage({ t: 'waiting', questions })).toEqual({
+        ok: true,
+        message: { t: 'waiting', questions },
+      });
+    }
+  });
+
+  it('refuses a count that is not one', () => {
+    for (const questions of [-1, 1.5, REMOTE_MAX_WAITING_QUESTIONS + 1, Infinity, NaN, '2', null, undefined]) {
+      expect(parseRemoteInnerMessage({ t: 'waiting', questions }).ok, String(questions)).toBe(false);
+    }
+  });
+
+  it('is not a pairing message', () => {
+    expect(parseRemotePairMessage({ t: 'waiting', questions: 1 }).ok).toBe(false);
+  });
+});
+
+describe('a name made fit to show', () => {
+  it('leaves a name that is fit as it is', () => {
+    for (const name of ['Sqowe Wingman', 'MacBook Pro', 'Пиксель Миши', '小米手机']) {
+      expect(toDisplayName(name)).toBe(name);
+    }
+  });
+
+  it('turns what the device-name rule refuses into spaces, and the spaces into one', () => {
+    expect(toDisplayName('Mac\nBook')).toBe('Mac Book');
+    expect(toDisplayName('  Mac\t\u202EBook  ')).toBe('Mac Book');
+    expect(toDisplayName('Mac\u2028\u2029Book')).toBe('Mac Book');
+  });
+
+  it('cuts a long name without splitting a character, and keeps it valid', () => {
+    const long = `${'x'.repeat(REMOTE_MAX_DEVICE_NAME_CHARS - 1)}👨`;
+    const cut = toDisplayName(long);
+    expect(cut).toBe('x'.repeat(REMOTE_MAX_DEVICE_NAME_CHARS - 1));
+    expect(isValidDeviceName(cut)).toBe(true);
+    expect(toDisplayName('y'.repeat(200))).toBe('y'.repeat(REMOTE_MAX_DEVICE_NAME_CHARS));
+  });
+
+  it('gives nothing when nothing is left', () => {
+    expect(toDisplayName('')).toBeUndefined();
+    expect(toDisplayName(' \n\u202E\t ')).toBeUndefined();
   });
 });

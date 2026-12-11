@@ -53,11 +53,18 @@ written into the kit:
 
 - **Push wording** (`PushWording`): the app's name, the two bodies, `lang`/`dir`, and the VAPID
   subject to fall back on. The kit decides when a notice goes out and its shape (topic, TTL,
-  urgency, the cleaned room name, the `#room=` link).
+  urgency, the cleaned room name, the link — `#machine=<id>&room=<id>` when the app gives the
+  notifier its `machine`, `#room=<id>` otherwise).
 - **Question cards** (`QuestionCardClassifier` on `DeviceSessionOptions.questionCards`): which of
   the app's host messages are cards that may wait for the greeting, and which withdraw them. With
   no classifier there are no cards. The session takes only a non-empty string as a question id.
+- **How many questions wait** (`DeviceSessionOptions.waitingQuestions`, and
+  `DeviceSession.questionsChanged()` when the number changes): the app counts, the session
+  decides when the `waiting` message goes — after the greeting's answer, on change, and only to a
+  loader that reads it (`REMOTE_LOADER_WAITING_VERSION`).
 - **The app's name** (`DeviceSessionOptions.appName`) in the notices the phone is shown.
+- **The names sent with the key** (`PairingOptions.appName`, `computerName`): what the phone shows
+  for the pairing. The kit makes them fit to show (`toDisplayName`); it never guesses them.
 - **The pairing card** (`PairingCard`, `PairingStatus`): reported to the app's `show` callback,
   which maps it to its own UI.
 - **The secrets** (`DeviceSecrets`): any promise-like store. VS Code's `SecretStorage` satisfies

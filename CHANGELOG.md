@@ -6,6 +6,37 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added — the Sqowe remote kit, stage K3, step 2: what loader 2 needs from the protocol
+
+What a phone paired with several computers needs to hear from them. Every
+addition is optional: an app that passes none of the new options behaves as
+before, and a loader before version 2 is never sent anything it cannot read.
+
+- **`waiting`** — a new inner message, host to phone: how many questions wait
+  for an answer in the room (0 to 10 000). App-neutral, so that the loader
+  can show a badge for a computer whose UI is not the one on screen. The
+  phone's client keeps it on the room (`RoomInfo.waiting`) and does not pass
+  it to the UI.
+- **The host session sends it** when the app says how many there are
+  (`DeviceSessionOptions.waitingQuestions`, then `questionsChanged()` on
+  every change): right after the greeting's answer, after the cards that
+  waited for it; on a change, only when the number is new; again when the
+  conversation is replaced; and only to a loader of version 2 or later
+  (`REMOTE_LOADER_WAITING_VERSION`), because an older one hands a message it
+  does not know to the UI. Callers of a number still on its way share that
+  send's outcome, and a send queued before a new connection or conversation
+  changes nothing when it ends.
+- **`pairAccepted` may carry `appName` and `computerName`**, under the rule
+  of a device name, so that the phone can tell its pairings apart. The host
+  sends them when the app gives them (`PairingOptions`), made fit to show by
+  the new `toDisplayName`; the phone's pairing client hands them to `keep`.
+  A loader before version 2 keeps only the fields it knows of this message,
+  so they are safe to send to every phone.
+- **Push links may name the machine** — `#machine=<id>&room=<id>` when the
+  notifier is given its `machine`. A loader before version 2 reads only
+  `room`, so this link too suits every phone.
+- 34 new tests; the package has 622.
+
 ### Changed — the Sqowe remote kit, stage K3, step 1: the loader is built here
 
 The phone's page — the loader, its service worker, the manifest and the

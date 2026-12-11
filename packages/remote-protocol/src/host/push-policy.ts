@@ -120,6 +120,11 @@ export interface PushNoticeInput {
   kind: PushKind;
   /** The room — the window — it is about. */
   room: string;
+  /**
+   * The machine the room belongs to. With it, the link names the machine as
+   * well as the room, which a page paired with several computers needs.
+   */
+  machine?: string;
   /** The room's display name: the window's folder. */
   roomName?: string;
   /** The relay's base URL, normalised (`normalizeRelayUrl`). */
@@ -136,7 +141,7 @@ export function buildPushNotice(input: PushNoticeInput): PushNotice {
   const notification = {
     title: name ? `${wording.appName} · ${name}` : wording.appName,
     body: input.kind === 'question' ? wording.questionBody : wording.finishedBody,
-    navigate: roomPageUrl(input.relayBase, input.room),
+    navigate: roomPageUrl(input.relayBase, input.room, input.machine),
     tag: topic,
     lang: wording.lang ?? 'en',
     dir: wording.dir ?? 'ltr',
@@ -156,11 +161,20 @@ export function pushTopic(room: string, kind: PushKind): string {
 
 /**
  * The page a tapped notification opens: the loader at the root of the
- * relay, with the room in the fragment (`#room=<id>`) — the address the
- * loader reads, and the only kind the service worker opens.
+ * relay, with the room in the fragment — the address the loader reads, and
+ * the only kind the service worker opens.
+ *
+ * With the machine, `#machine=<id>&room=<id>`: a page paired with several
+ * computers needs to know whose room it is. A loader before version 2 reads
+ * only `room` and ignores the rest, so the longer link suits every page.
+ * Without it, `#room=<id>`.
  */
-export function roomPageUrl(relayBase: string, room: string): string {
-  return `${new URL(relayBase).origin}/#room=${encodeURIComponent(room)}`;
+export function roomPageUrl(relayBase: string, room: string, machine?: string): string {
+  const fragment =
+    machine === undefined
+      ? `room=${encodeURIComponent(room)}`
+      : `machine=${encodeURIComponent(machine)}&room=${encodeURIComponent(room)}`;
+  return `${new URL(relayBase).origin}/#${fragment}`;
 }
 
 /**

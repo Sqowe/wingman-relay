@@ -111,6 +111,12 @@ export interface RoomInfo {
   uiVersion?: string;
   /** The hash of that extension's UI. */
   uiHash?: string;
+  /**
+   * How many questions wait for an answer in that window — once its host
+   * has said (`waiting`, sent only to loader 2 and later). Absent until then,
+   * and again from the start of every new session.
+   */
+  waiting?: number;
   problem?: RoomProblem;
 }
 
@@ -192,6 +198,11 @@ export interface DeviceClientOptions {
  * (version 1) does not know them either — it passes them on as it passes
  * every type it does not know. Keeping them out keeps this build and that
  * one doing the same thing, so the relays need no update for push.
+ *
+ * `waiting` **is** here: it is the loader's own business — the count behind
+ * a computer's badge — and it does not go to the UI. A loader before
+ * version 2 would pass it on, so the host sends it only to version 2 and
+ * later.
  */
 const KNOWN_INNER_TYPES: ReadonlySet<string> = new Set<RemoteInnerMessage['t']>([
   'hello',
@@ -204,6 +215,7 @@ const KNOWN_INNER_TYPES: ReadonlySet<string> = new Set<RemoteInnerMessage['t']>(
   'pushUnsubscribe',
   'versionNotice',
   'deviceRevoked',
+  'waiting',
   'hostMessage',
   'hostBatch',
   'clientMessage',
@@ -619,6 +631,8 @@ class RoomSession {
   /** Each handshake of this room has a number; work of an older one does nothing. */
   private _generation = 0;
   private _reply: RemoteHelloReply | undefined;
+  /** How many questions the host said wait in this window, on this session. */
+  private _waitingQuestions: number | undefined;
   /** The hash the greeting said the page has. */
   private _cachedUi: string | undefined;
   private _helloSent = false;
@@ -653,6 +667,7 @@ class RoomSession {
             ? 'failed'
             : 'connecting',
       ...(reply ? { uiVersion: reply.uiVersion, uiHash: reply.uiHash } : {}),
+      ...(this._waitingQuestions !== undefined ? { waiting: this._waitingQuestions } : {}),
       ...(this._problem ? { problem: this._problem } : {}),
     };
   }
@@ -678,6 +693,7 @@ class RoomSession {
     this._receiveCounter = 0;
     this._joiner = new PartJoiner();
     this._reply = undefined;
+    this._waitingQuestions = undefined;
     this._helloSent = false;
     this._problem = undefined;
     const options = this._client.options;
@@ -970,6 +986,12 @@ class RoomSession {
         this._client.revoked();
         return;
 
+      case 'waiting':
+        if (message.questions === this._waitingQuestions) return;
+        this._waitingQuestions = message.questions;
+        this._client.roomsChanged();
+        return;
+
       case 'hostMessage':
         events?.onHostMessages?.(this.room, [message.message as Record<string, unknown>]);
         return;
@@ -1120,6 +1142,8 @@ class RoomSession {
     this._phase = 'failed';
     this._problem = problem;
     this._key = undefined;
+    // A window that cannot be used has no count to show.
+    this._waitingQuestions = undefined;
     this._clearDeadline();
     this._endTurn();
     for (const waiting of this._waiting.splice(0)) waiting.done(false);

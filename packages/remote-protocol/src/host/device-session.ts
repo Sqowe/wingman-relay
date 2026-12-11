@@ -38,6 +38,16 @@
  * ({@link QuestionCardClassifier}); an app that says nothing has no cards, and
  * every host message before the greeting is refused like the room.
  *
+ * ## The waiting questions
+ *
+ * The session also tells the phone **how many** questions wait in the room
+ * (`waiting`), so that the loader can show a badge for a computer whose UI
+ * is not the one on screen. The number is the app's to say
+ * ({@link DeviceSessionOptions.waitingQuestions}); the session decides when
+ * it goes: right after the greeting's answer, then whenever the app says it
+ * changed ({@link DeviceSession.questionsChanged}) — and only to a loader
+ * that reads it ({@link REMOTE_LOADER_WAITING_VERSION}).
+ *
  * See `docs/design/remote-control.md` §5.3 and §6.2.
  */
 
@@ -63,6 +73,7 @@ import {
   isOpenHandshakeFrame,
 } from '../remote-handshake.js';
 import {
+  REMOTE_MAX_WAITING_QUESTIONS,
   parseRemoteHandshakeMessage,
   parseRemoteInnerMessage,
   type RemoteInnerMessage,
@@ -166,6 +177,13 @@ export interface DeviceSessionOptions {
   appName?: string;
   /** Which host messages are question cards (see {@link QuestionCardClassifier}). */
   questionCards?: QuestionCardClassifier;
+  /**
+   * How many of the app's questions wait for an answer in this room — the
+   * app's to say. Read right after the greeting's answer, and whenever the
+   * app calls {@link DeviceSession.questionsChanged}. Without it the phone
+   * is never told.
+   */
+  waitingQuestions?: () => number;
   /** Send a sealed frame to the relay, for this device. */
   send: (ct: string) => boolean;
   /** The phone page's UI. */
@@ -190,6 +208,14 @@ const DEFAULT_APP_NAME = 'the app';
  * loader's `VERSION` record, and the loader reports it in its `hello`.
  */
 export const REMOTE_LOADER_MIN_VERSION = 1;
+
+/**
+ * The first loader version that reads `waiting`.
+ *
+ * An older loader hands an inner message it does not know to the UI, so it
+ * is not sent one.
+ */
+export const REMOTE_LOADER_WAITING_VERSION = 2;
 
 /**
  * The most question cards that may wait for a greeting.
@@ -283,6 +309,24 @@ export class DeviceSession {
   private _answered = false;
   /** Whether the phone's page is on screen. */
   private _visible = false;
+  /** The loader version the phone's greeting reported, on this connection. */
+  private _loaderVersion: string | undefined;
+  /**
+   * The waiting count the phone has: the number of the latest send that
+   * went, on this connection and in this conversation.
+   */
+  private _waitingSent: number | undefined;
+  /** The ticket of that send — a later send's result outranks it. */
+  private _waitingSentTicket = 0;
+  /** The latest count still on its way, and the outcome its callers share. */
+  private _waitingPending: { questions: number; ticket: number; done: Promise<boolean> } | undefined;
+  /** The tickets of the count's sends, in the order they were queued. */
+  private _waitingTickets = 0;
+  /**
+   * Moves on with every new connection and every new conversation: the
+   * result of a send queued before it belongs to what is gone.
+   */
+  private _waitingEpoch = 0;
   /** Whether the session is still this window's. */
   private _open = true;
   /**
@@ -401,6 +445,68 @@ export class DeviceSession {
     // a message that could not be sent is a message that did not go.
     this._sendQueue = run.catch(() => false);
     return run.catch(() => false);
+  }
+
+  /**
+   * The number of the app's questions waiting in this room may have changed:
+   * the phone is told, when its loader reads it and the number is new.
+   *
+   * Nothing goes before the greeting's answer — that answer is the first
+   * frame of a session (§6.3) — and the answer is followed by the number on
+   * its own. Resolves whether the phone has been sent the current number.
+   */
+  public questionsChanged(): Promise<boolean> {
+    return this._sendWaiting();
+  }
+
+  /**
+   * Send the waiting count, if it may go and it is new.
+   *
+   * A number already on its way is not queued twice: the caller shares the
+   * outcome of that send. A number the phone has is not sent again. Each
+   * send has a ticket, so that its result can only ever record what is
+   * newer than what is recorded; and the results of sends queued before a
+   * new connection or a new conversation change nothing.
+   */
+  private _sendWaiting(): Promise<boolean> {
+    const read = this._options.waitingQuestions;
+    if (!read || !this._open || !this._answered) return Promise.resolve(false);
+    if (!loaderVersionIsAtLeast(this._loaderVersion ?? '', REMOTE_LOADER_WAITING_VERSION)) {
+      return Promise.resolve(false);
+    }
+    let questions: number;
+    try {
+      questions = waitingCount(read());
+    } catch (err) {
+      this._log(`the number of waiting questions could not be read: ${String(err)}`);
+      return Promise.resolve(false);
+    }
+    const pending = this._waitingPending;
+    if (pending) {
+      if (pending.questions === questions) return pending.done;
+    } else if (questions === this._waitingSent) {
+      return Promise.resolve(true);
+    }
+    const epoch = this._waitingEpoch;
+    const ticket = ++this._waitingTickets;
+    const done = this.send({ t: 'waiting', questions }).then((sent) => {
+      if (epoch !== this._waitingEpoch) return sent;
+      if (sent && ticket > this._waitingSentTicket) {
+        this._waitingSent = questions;
+        this._waitingSentTicket = ticket;
+      }
+      if (this._waitingPending?.ticket === ticket) this._waitingPending = undefined;
+      return sent;
+    });
+    this._waitingPending = { questions, ticket, done };
+    return done;
+  }
+
+  /** What the phone was sent of the count belongs to what is gone. */
+  private _forgetWaiting(): void {
+    this._waitingEpoch += 1;
+    this._waitingSent = undefined;
+    this._waitingPending = undefined;
   }
 
   /** Seal and send one message. */
@@ -523,6 +629,11 @@ export class DeviceSession {
     this._conversation += 1;
     this._clearDeferredCards();
     this._withdrawnCards.clear();
+    // A count queued for the old conversation does not go, and the phone may
+    // be showing one that belongs to it: the phone is sent the count as it
+    // is now, without waiting for the app to say it changed.
+    this._forgetWaiting();
+    void this._sendWaiting();
   }
 
   // ─── Internals ─────────────────────────────────────────────────────────────
@@ -611,6 +722,8 @@ export class DeviceSession {
     this._greeted = false;
     this._answered = false;
     this._visible = false;
+    this._loaderVersion = undefined;
+    this._forgetWaiting();
     // A new connection: the cards that were waiting for the old
     // connection's greeting are gone — they belonged to it (§5.3).
     this._clearDeferredCards();
@@ -751,6 +864,7 @@ export class DeviceSession {
     const generation = this._generation;
     this._greeted = true;
     this._visible = message.visible;
+    this._loaderVersion = message.loaderVersion;
     // The greeting says whether the page is on screen; the hub hears it the
     // way it hears every later change, so that a push is not sent to a phone
     // that is being looked at (§9).
@@ -818,8 +932,7 @@ export class DeviceSession {
     // The bundle travels only when the phone does not have this version of
     // it: `cachedUi` saves the round trip for the usual case.
     if (message.cachedUi === bundle.hash) {
-      this._answered = true;
-      this._flushCards();
+      this._greetingAnswered();
       return;
     }
     const delivered = await this.send({ t: 'bundle', uiHash: bundle.hash, data: bundle.data });
@@ -829,10 +942,18 @@ export class DeviceSession {
       this._failGreeting('the phone page\'s UI could not be sent');
       return;
     }
-    // The greeting has been answered: the room may be sent to the phone
-    // from now on.
+    this._greetingAnswered();
+  }
+
+  /**
+   * The greeting has been answered: the room may be sent to the phone from
+   * now on. The cards that waited go first, then the number of questions
+   * that wait.
+   */
+  private _greetingAnswered(): void {
     this._answered = true;
     this._flushCards();
+    void this._sendWaiting();
   }
 
   /** A greeting that could not be answered ends the connection. */
@@ -1053,6 +1174,16 @@ export function loaderVersionIsAtLeast(version: string, minimum: number): boolea
   const parsed = Number.parseInt(version, 10);
   if (!Number.isFinite(parsed)) return false;
   return parsed >= minimum;
+}
+
+/**
+ * The app's count as the phone is sent it: a whole number from 0 to
+ * {@link REMOTE_MAX_WAITING_QUESTIONS}. Anything that is not a number counts
+ * as none.
+ */
+function waitingCount(value: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 0;
+  return Math.min(Math.max(Math.floor(value), 0), REMOTE_MAX_WAITING_QUESTIONS);
 }
 
 /**

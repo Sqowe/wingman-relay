@@ -165,6 +165,17 @@ describe('PushNotifier — the notices', () => {
     );
   });
 
+  it("names the window's machine in the notice's link when it is given", async () => {
+    const { notifier, store, sent } = setup({ machine: 'machine-1' });
+    const { publicKey } = await store.vapidKeys();
+    await notifier.subscribe('phone-1', subscription('https://fcm.googleapis.com/fcm/send/1'), publicKey);
+
+    await notifier.notify('question', NOW + 60_000);
+
+    const payload = JSON.parse(sent[0]?.payload ?? '') as { notification: { navigate: string } };
+    expect(payload.notification.navigate).toBe('https://relay.example.com/#machine=machine-1&room=room-1');
+  });
+
   it('sends nothing while the window has the focus, or a phone is looking', async () => {
     const { notifier, store, sent, state } = setup();
     await notifier.subscribe('phone-1', subscription(), (await store.vapidKeys()).publicKey);

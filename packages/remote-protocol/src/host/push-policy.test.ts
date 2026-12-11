@@ -104,6 +104,20 @@ describe('buildPushNotice', () => {
     expect(notice.topic).toBe(pushTopic('room-1', 'question'));
   });
 
+  it('names the machine in the link when it is given', () => {
+    const notice = buildPushNotice({
+      kind: 'question',
+      room: 'room-1',
+      machine: 'machine-1',
+      relayBase: 'https://relay.example.com',
+      wording: WORDING,
+    });
+    const parsed = JSON.parse(notice.payload) as { notification: { navigate: string } };
+    expect(parsed.notification.navigate).toBe('https://relay.example.com/#machine=machine-1&room=room-1');
+    // The topic stays the room's: it is what replaces an older notice.
+    expect(notice.topic).toBe(pushTopic('room-1', 'question'));
+  });
+
   it('says a run finished', () => {
     const notice = buildPushNotice({
       kind: 'finished',
@@ -150,6 +164,15 @@ describe('roomPageUrl', () => {
     expect(roomPageUrl('https://relay.example.com', 'a b&c')).toBe(
       'https://relay.example.com/#room=a%20b%26c',
     );
+  });
+
+  it('names the machine before the room when it is given — a page may be paired with several', () => {
+    const url = roomPageUrl('https://relay.example.com/base', 'a b&c', 'm/1');
+    expect(url).toBe('https://relay.example.com/#machine=m%2F1&room=a%20b%26c');
+    // What a page reads out of it — a loader of version 1 reads only `room`.
+    const fragment = new URLSearchParams(new URL(url).hash.slice(1));
+    expect(fragment.get('machine')).toBe('m/1');
+    expect(fragment.get('room')).toBe('a b&c');
   });
 });
 

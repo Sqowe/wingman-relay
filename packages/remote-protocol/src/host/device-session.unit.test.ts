@@ -16,6 +16,7 @@ import {
   REMOTE_MAX_DEFERRED_BYTES,
   REMOTE_MAX_DEFERRED_CARDS,
   REMOTE_MAX_WITHDRAWN_CARDS,
+  REMOTE_LOADER_WAITING_VERSION,
   type DeviceSessionOptions,
   type QuestionCardClassifier,
 } from './device-session.js';
@@ -33,7 +34,11 @@ import {
   type RemoteCryptoKey,
 } from '../remote-crypto.js';
 import { deriveHandshakeSessionKey } from '../remote-handshake.js';
-import { parseRemoteHandshakeMessage, type RemoteInnerMessage } from '../remote-messages.js';
+import {
+  REMOTE_MAX_WAITING_QUESTIONS,
+  parseRemoteHandshakeMessage,
+  type RemoteInnerMessage,
+} from '../remote-messages.js';
 
 const crypto: RemoteCrypto = webcrypto as unknown as RemoteCrypto;
 const DEVICE = 'device-1';
@@ -200,6 +205,56 @@ function makePhone(over: Partial<DeviceSessionOptions> = {}) {
     failAfter: (n: number) => {
       failAt = sends + n + 1;
     },
+  };
+}
+
+/**
+ * A crypto whose next seal waits for the test: `hold()` makes the **next**
+ * seal wait — and fail, when asked — and `release()` lets it finish. The
+ * seals after it go through, so a handshake can happen while it waits.
+ */
+function heldCrypto() {
+  let gate: Promise<void> | undefined;
+  let open: (() => void) | undefined;
+  let fail = false;
+  let pending = 0;
+  let waiting = 0;
+  const subtle = webcrypto.subtle;
+  const held: RemoteCrypto = {
+    getRandomValues: <T extends ArrayBufferView>(array: T): T =>
+      (webcrypto.getRandomValues as unknown as (a: T) => T)(array),
+    subtle: new Proxy(subtle, {
+      get(target, prop) {
+        if (prop === 'encrypt') {
+          return async (...args: unknown[]) => {
+            if (pending > 0 && gate) {
+              pending -= 1;
+              waiting += 1;
+              const failing = fail;
+              await gate;
+              if (failing) throw new Error('the seal failed');
+            }
+            return (target.encrypt as (...a: unknown[]) => Promise<ArrayBuffer>).apply(target, args);
+          };
+        }
+        const value = Reflect.get(target, prop) as unknown;
+        return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(target) : value;
+      },
+    }) as unknown as RemoteCrypto['subtle'],
+  };
+  return {
+    crypto: held,
+    hold: (options: { fail?: boolean } = {}) => {
+      fail = options.fail === true;
+      pending = 1;
+      gate = new Promise<void>((resolve) => {
+        open = resolve;
+      });
+    },
+    release: () => {
+      open?.();
+    },
+    waiting: () => waiting,
   };
 }
 
@@ -612,56 +667,6 @@ describe('DeviceSession — failures', () => {
 });
 
 describe('DeviceSession — the barriers', () => {
-  /**
-   * A crypto whose next seal waits for the test: `hold()` makes the **next**
-   * seal wait — and fail, when asked — and `release()` lets it finish. The
-   * seals after it go through, so a handshake can happen while it waits.
-   */
-  function heldCrypto() {
-    let gate: Promise<void> | undefined;
-    let open: (() => void) | undefined;
-    let fail = false;
-    let pending = 0;
-    let waiting = 0;
-    const subtle = webcrypto.subtle;
-    const held: RemoteCrypto = {
-      getRandomValues: <T extends ArrayBufferView>(array: T): T =>
-        (webcrypto.getRandomValues as unknown as (a: T) => T)(array),
-      subtle: new Proxy(subtle, {
-        get(target, prop) {
-          if (prop === 'encrypt') {
-            return async (...args: unknown[]) => {
-              if (pending > 0 && gate) {
-                pending -= 1;
-                waiting += 1;
-                const failing = fail;
-                await gate;
-                if (failing) throw new Error('the seal failed');
-              }
-              return (target.encrypt as (...a: unknown[]) => Promise<ArrayBuffer>).apply(target, args);
-            };
-          }
-          const value = Reflect.get(target, prop) as unknown;
-          return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(target) : value;
-        },
-      }) as unknown as RemoteCrypto['subtle'],
-    };
-    return {
-      crypto: held,
-      hold: (options: { fail?: boolean } = {}) => {
-        fail = options.fail === true;
-        pending = 1;
-        gate = new Promise<void>((resolve) => {
-          open = resolve;
-        });
-      },
-      release: () => {
-        open?.();
-      },
-      waiting: () => waiting,
-    };
-  }
-
   it('does not send a card that was being sealed when the session was replaced', async () => {
     const held = heldCrypto();
     const phone = makePhone({ crypto: held.crypto });
@@ -896,5 +901,215 @@ describe('DeviceSession — push and visibility (stage 6)', () => {
     await phone.handshake();
     await phone.session.onFrame(await phone.seal({ t: 'pushQuery' }));
     expect(heard).toEqual([]);
+  });
+});
+
+describe('DeviceSession — the waiting questions', () => {
+  /** The loader version that reads the count, as a greeting reports it. */
+  const READER = String(REMOTE_LOADER_WAITING_VERSION);
+
+  it("tells a loader that reads it how many questions wait, right after the greeting's answer", async () => {
+    const phone = makePhone({ waitingQuestions: () => 2 });
+    await phone.handshake();
+    await phone.session.onFrame(await phone.hello({ loaderVersion: READER, cachedUi: BUNDLE.hash }));
+    await settle();
+    const frames = await phone.frames();
+    expect(frames.map((f) => f['t'])).toEqual(['helloReply', 'waiting']);
+    expect(frames[1]).toEqual({ t: 'waiting', questions: 2 });
+  });
+
+  it('sends the count after the UI the phone lacked', async () => {
+    const phone = makePhone({ waitingQuestions: () => 1 });
+    await phone.handshake();
+    await phone.session.onFrame(await phone.hello({ loaderVersion: READER }));
+    await settle();
+    expect((await phone.frames()).map((f) => f['t'])).toEqual(['helloReply', 'bundle', 'waiting']);
+  });
+
+  it('sends the count after the cards that waited for the greeting', async () => {
+    const phone = makePhone({ waitingQuestions: () => 1 });
+    await phone.handshake();
+    await phone.session.send(card('q1'));
+    await phone.session.onFrame(await phone.hello({ loaderVersion: READER, cachedUi: BUNDLE.hash }));
+    await settle();
+    expect((await phone.frames()).map((f) => f['t'])).toEqual(['helloReply', 'hostMessage', 'waiting']);
+  });
+
+  it('says nothing to an older loader, which would hand the count to the UI', async () => {
+    const phone = makePhone({ waitingQuestions: () => 2 });
+    await phone.handshake();
+    await phone.session.onFrame(await phone.hello({ loaderVersion: '1', cachedUi: BUNDLE.hash }));
+    await settle();
+    expect(await phone.session.questionsChanged()).toBe(false);
+    await settle();
+    expect((await phone.frames()).map((f) => f['t'])).toEqual(['helloReply']);
+  });
+
+  it("sends nothing before the greeting's answer", async () => {
+    const phone = makePhone({ waitingQuestions: () => 2 });
+    await phone.handshake();
+    expect(await phone.session.questionsChanged()).toBe(false);
+    expect(await phone.frames()).toEqual([]);
+  });
+
+  it('sends a new number when the app says it changed — and only a new one', async () => {
+    let count = 2;
+    const phone = makePhone({ waitingQuestions: () => count });
+    await phone.handshake();
+    await phone.session.onFrame(await phone.hello({ loaderVersion: READER, cachedUi: BUNDLE.hash }));
+    await settle();
+
+    count = 3;
+    expect(await phone.session.questionsChanged()).toBe(true);
+    // The same number again: the phone has it already.
+    expect(await phone.session.questionsChanged()).toBe(true);
+    count = 0;
+    expect(await phone.session.questionsChanged()).toBe(true);
+    await settle();
+
+    const counts = (await phone.frames()).filter((f) => f['t'] === 'waiting').map((f) => f['questions']);
+    expect(counts).toEqual([2, 3, 0]);
+  });
+
+  it('sends the count as it is when the conversation is replaced', async () => {
+    let count = 2;
+    const phone = makePhone({ waitingQuestions: () => count });
+    await phone.handshake();
+    await phone.session.onFrame(await phone.hello({ loaderVersion: READER, cachedUi: BUNDLE.hash }));
+    await settle();
+
+    // The conversation is replaced while the new number waits in the queue:
+    // that send does not go (§7.4) — and the session sends the count as it
+    // is now, without waiting for the app to say it changed.
+    count = 5;
+    const first = phone.session.questionsChanged();
+    phone.session.reset();
+    expect(await first).toBe(false);
+    await settle();
+
+    const counts = (await phone.frames()).filter((f) => f['t'] === 'waiting').map((f) => f['questions']);
+    expect(counts).toEqual([2, 5]);
+  });
+
+  it('lets the callers of a number on its way share its outcome', async () => {
+    let count = 2;
+    const phone = makePhone({ waitingQuestions: () => count });
+    await phone.handshake();
+    await phone.session.onFrame(await phone.hello({ loaderVersion: READER, cachedUi: BUNDLE.hash }));
+    await settle();
+
+    count = 5;
+    const first = phone.session.questionsChanged();
+    const second = phone.session.questionsChanged();
+    // One send for the two of them, and both hear how it went.
+    expect(second).toBe(first);
+    phone.session.reset();
+    expect(await first).toBe(false);
+    expect(await second).toBe(false);
+  });
+
+  it('does not let a send that did not go undo a newer send of the same number', async () => {
+    let count = 2;
+    const phone = makePhone({ waitingQuestions: () => count });
+    await phone.handshake();
+    await phone.session.onFrame(await phone.hello({ loaderVersion: READER, cachedUi: BUNDLE.hash }));
+    await settle();
+
+    // The 5 queued for the old conversation fails after the 5 the reset
+    // queued for the new one: its failure must not make the session forget
+    // that the phone has 5.
+    count = 5;
+    const old = phone.session.questionsChanged();
+    phone.session.reset();
+    expect(await old).toBe(false);
+    await settle();
+    expect(await phone.session.questionsChanged()).toBe(true);
+    await settle();
+
+    const counts = (await phone.frames()).filter((f) => f['t'] === 'waiting').map((f) => f['questions']);
+    expect(counts).toEqual([2, 5]);
+  });
+
+  it('tells the callers when the connection was replaced while their number was sealed', async () => {
+    const held = heldCrypto();
+    let count = 2;
+    const phone = makePhone({ crypto: held.crypto, waitingQuestions: () => count });
+    await phone.handshake();
+    await phone.session.onFrame(await phone.hello({ loaderVersion: READER, cachedUi: BUNDLE.hash }));
+    await settle();
+
+    count = 5;
+    held.hold();
+    const first = phone.session.questionsChanged();
+    const second = phone.session.questionsChanged();
+    await settle();
+    expect(held.waiting()).toBe(1);
+    // A new connection while the 5 is being sealed: it belongs to the old
+    // one, and does not go.
+    await phone.handshake();
+    held.release();
+    expect(await first).toBe(false);
+    expect(await second).toBe(false);
+
+    // The new connection is told the count after its own greeting.
+    await phone.session.onFrame(await phone.hello({ loaderVersion: READER, cachedUi: BUNDLE.hash }));
+    await settle();
+    expect(await phone.frames()).toEqual([
+      expect.objectContaining({ t: 'helloReply' }),
+      { t: 'waiting', questions: 5 },
+    ]);
+  });
+
+  it('tells a new connection again', async () => {
+    const phone = makePhone({ waitingQuestions: () => 4 });
+    await phone.handshake();
+    await phone.session.onFrame(await phone.hello({ loaderVersion: READER, cachedUi: BUNDLE.hash }));
+    await settle();
+
+    await phone.handshake();
+    await phone.session.onFrame(await phone.hello({ loaderVersion: READER, cachedUi: BUNDLE.hash }));
+    await settle();
+    expect(await phone.frames()).toEqual([
+      expect.objectContaining({ t: 'helloReply' }),
+      { t: 'waiting', questions: 4 },
+    ]);
+  });
+
+  it("counts what the app says as a whole number within the bound", async () => {
+    const said = [2.7, -5, 1e9, Number.NaN];
+    const expected = [2, 0, REMOTE_MAX_WAITING_QUESTIONS, 0];
+    let index = 0;
+    const phone = makePhone({ waitingQuestions: () => said[index]! });
+    await phone.handshake();
+    await phone.session.onFrame(await phone.hello({ loaderVersion: READER, cachedUi: BUNDLE.hash }));
+    await settle();
+    for (index = 1; index < said.length; index++) await phone.session.questionsChanged();
+    await settle();
+
+    const counts = (await phone.frames()).filter((f) => f['t'] === 'waiting').map((f) => f['questions']);
+    expect(counts).toEqual(expected);
+  });
+
+  it('goes on when the app cannot say', async () => {
+    const phone = makePhone({
+      waitingQuestions: () => {
+        throw new Error('the questions are not ready');
+      },
+    });
+    await phone.handshake();
+    await phone.session.onFrame(await phone.hello({ loaderVersion: READER, cachedUi: BUNDLE.hash }));
+    await settle();
+    expect(await phone.session.questionsChanged()).toBe(false);
+    expect((await phone.frames()).map((f) => f['t'])).toEqual(['helloReply']);
+    expect(phone.closedWith()).toBeUndefined();
+  });
+
+  it("never tells the phone without the app's count", async () => {
+    const phone = makePhone();
+    await phone.handshake();
+    await phone.session.onFrame(await phone.hello({ loaderVersion: READER, cachedUi: BUNDLE.hash }));
+    await settle();
+    expect(await phone.session.questionsChanged()).toBe(false);
+    expect((await phone.frames()).map((f) => f['t'])).toEqual(['helloReply']);
   });
 });

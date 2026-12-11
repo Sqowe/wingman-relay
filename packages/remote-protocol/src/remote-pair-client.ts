@@ -99,6 +99,10 @@ export interface PairAcceptedKey {
   deviceId: string;
   /** The 32-byte device key. Import it at once, and let the bytes go. */
   deviceKey: Uint8Array;
+  /** The host app's name, when the host sent it — to keep with the pairing. */
+  appName?: string;
+  /** The computer's name, when the host sent it. */
+  computerName?: string;
 }
 
 /** How a pairing is set up. */
@@ -419,7 +423,12 @@ export class PairClient {
     this._state('keeping');
     const accepted = { machine: message.machine, deviceId: message.deviceId };
     try {
-      await this._options.keep({ ...accepted, deviceKey: base64Decode(message.deviceKey) });
+      await this._options.keep({
+        ...accepted,
+        deviceKey: base64Decode(message.deviceKey),
+        ...(message.appName !== undefined ? { appName: message.appName } : {}),
+        ...(message.computerName !== undefined ? { computerName: message.computerName } : {}),
+      });
     } catch (err) {
       // Without the key the phone cannot connect; the host withdraws the
       // device when the confirmation does not come.

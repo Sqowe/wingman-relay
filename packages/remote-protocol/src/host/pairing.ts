@@ -71,6 +71,7 @@ import { decodeNonce, isOpenHandshakeFrame } from '../remote-handshake.js';
 import {
   parseRemotePairHandshakeMessage,
   parseRemotePairMessage,
+  toDisplayName,
   type RemotePairMessage,
 } from '../remote-messages.js';
 import type { DeviceStore } from './device-store.js';
@@ -203,6 +204,15 @@ export interface PairingOptions {
   crypto: RemoteCrypto;
   /** The machine this window belongs to. */
   machine: string;
+  /**
+   * The app's name — "Sqowe Wingman", say — sent to the phone with its key,
+   * so that a phone paired with several computers can tell its pairings
+   * apart ("Sqowe Wingman — MacBook"). Made fit to show
+   * ({@link toDisplayName}); nothing is sent when nothing is left of it.
+   */
+  appName?: string;
+  /** The computer's name, sent and made fit the same way. */
+  computerName?: string;
   /** The base URL of the user's own relay. */
   relayUrl: string;
   /** The paired devices. */
@@ -610,11 +620,15 @@ export class PairingManager {
         return;
       }
 
+      const appName = displayName(this._options.appName);
+      const computerName = displayName(this._options.computerName);
       const sent = await this._send(channel, {
         t: 'pairAccepted',
         machine: this._options.machine,
         deviceId,
         deviceKey,
+        ...(appName !== undefined ? { appName } : {}),
+        ...(computerName !== undefined ? { computerName } : {}),
       });
       if (!sent) {
         // The phone did not get its key. The device is withdrawn again, so
@@ -945,4 +959,9 @@ export class PairingManager {
   private _log(line: string): void {
     this._options.log?.(line);
   }
+}
+
+/** A name the app gave, made fit to show — or none. */
+function displayName(name: string | undefined): string | undefined {
+  return name === undefined ? undefined : toDisplayName(name);
 }

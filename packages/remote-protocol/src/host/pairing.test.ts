@@ -201,6 +201,9 @@ async function startHost(options: {
   closeChannel?: (pairId: string) => boolean;
   /** The host's WebCrypto — the platform's by default, a gated one to hold a step. */
   crypto?: RemoteCrypto;
+  /** The app's and the computer's names, sent with the key. */
+  appName?: string;
+  computerName?: string;
 }): Promise<{
   store: DeviceStore;
   /** The secret storage behind the store — what another window would change. */
@@ -237,6 +240,8 @@ async function startHost(options: {
   pairingRef = new PairingManager({
     crypto: options.crypto ?? crypto,
     machine: MACHINE,
+    ...(options.appName !== undefined ? { appName: options.appName } : {}),
+    ...(options.computerName !== undefined ? { computerName: options.computerName } : {}),
     relayUrl: relay.httpBaseUrl,
     store: options.wrapStore ? options.wrapStore(store) : store,
     announceDevices: options.announceDevices ?? (() => session?.announceDevices() ?? false),
@@ -524,6 +529,31 @@ describe('the pairing — approved', () => {
     expect(approved?.deviceName).toBe('Pixel');
     // Closing the channel is the normal end of a pairing.
     expect(await peer.waitClose()).toBe(1000);
+  });
+
+  it("sends the app's and the computer's names with the key, made fit to show", async () => {
+    const host = await startHost({ appName: 'Sqowe Wingman', computerName: 'Mac\nBook  Pro' });
+    const card = await host.begin();
+    const { peer, pairId, key } = await pairFromPhone(card?.link ?? '', 'Pixel');
+    await sendRequest(peer, pairId, key, 'Pixel');
+    const accepted = await readAnswer(peer, pairId, key, 0);
+    if (accepted.t !== 'pairAccepted') throw new Error('expected pairAccepted');
+    expect(accepted.appName).toBe('Sqowe Wingman');
+    // A line break would add a line of its own to the phone's list.
+    expect(accepted.computerName).toBe('Mac Book Pro');
+    peer.close();
+  });
+
+  it('sends no name the app did not give, or that nothing is left of', async () => {
+    const host = await startHost({ computerName: ' \n\u202E ' });
+    const card = await host.begin();
+    const { peer, pairId, key } = await pairFromPhone(card?.link ?? '', 'Pixel');
+    await sendRequest(peer, pairId, key, 'Pixel');
+    const accepted = await readAnswer(peer, pairId, key, 0);
+    if (accepted.t !== 'pairAccepted') throw new Error('expected pairAccepted');
+    expect('appName' in accepted).toBe(false);
+    expect('computerName' in accepted).toBe(false);
+    peer.close();
   });
 });
 
