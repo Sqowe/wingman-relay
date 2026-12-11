@@ -5,20 +5,21 @@
 ## 1. Purpose of This Document
 
 This document describes the structure and runtime model of **wingman-relay** — a self-hosted relay
-that routes end-to-end encrypted frames between a Sqowe Wingman session in VS Code and one or more
+that routes end-to-end encrypted frames between a host app's session on a computer and one or more
 phones. It is the architectural source of truth: what the components are, how they connect, and
 which parts are stable vs. likely to change.
 
 The relay is a dumb pipe. It moves ciphertext it cannot read, stores nothing, and understands
 nothing about what it carries.
 
-> Status: **implemented, not yet used by a released extension** — the routing core, both deployment
+> Status: **implemented, not yet used by a released host app** — the routing core, both deployment
 > targets (Node/Docker and Cloudflare Workers/Durable Objects), the protocol contract and the
 > self-hosting guide are built, and `loader/` holds the phone's loader, built here from
-> `packages/loader`. The extension's side of the connection is built too but not released, and the
-> manual test on a phone is still to be made. One behaviour suite runs against both targets and
-> against the mock relay (238 tests in all); the protocol package in `packages/remote-protocol` —
-> the protocol, the host side and the test tools — has its own 623.
+> `packages/loader`. Sqowe Wingman's side of the connection is built too but not released, Sqowe
+> Pilot's is designed but not built, and the owner has it working on an Android phone and an iPad.
+> One behaviour suite runs against both targets and against the mock relay (238 tests in all); the
+> protocol package in `packages/remote-protocol` — the protocol, the host side and the test tools
+> — has its own 623; the loader package in `packages/loader` has its own 139.
 
 This document does **not** define coding rules — see §8.
 
@@ -39,12 +40,12 @@ close code but never the HTTP status, and without it a phone could not tell "unp
 computer is off".
 
 ```
-  VS Code                                  the relay                         phone
+  the computer                             the relay                         phone
 ┌────────────────┐            ┌──────────────────────────────┐            ┌───────────────┐
-│ Sqowe Wingman  │   wss      │  src/core/router.ts          │    wss     │ loader + UI   │
+│ a Sqowe app    │   wss      │  src/core/router.ts          │    wss     │ loader + UI   │
 │  host socket   │◄──────────►│  the routing table:         │◄──────────►│  device       │
 │                │  ciphertext│  machines, rooms, devices,   │  ciphertext│               │
-│  (extension    │  JSON text │  pairing channels            │  JSON text │  (pairing    │
+│  (its own      │  JSON text │  pairing channels            │  JSON text │  (pairing    │
 │   repo)        │            │                              │            │   session)    │
 └────────────────┘            │  ── src/node/  adapter A    │            └───────────────┘
                               │     http + ws + token        │
@@ -54,7 +55,7 @@ computer is off".
 ```
 
 The relay learns only the machine id, the room ids, the device ids, and the timing and size of the
-traffic. Every Wingman message travels inside the ciphertext.
+traffic. Every message of the app travels inside the ciphertext.
 
 ## 3. Repository Structure
 
@@ -75,7 +76,7 @@ wingman-relay/
 │   ├── harness.ts     one harness interface, three implementations
 │   └── *.test.ts      the target-specific tests
 ├── packages/
-│   └── remote-protocol/  published as `@sqowe/remote-protocol`
+│   ├── remote-protocol/  published as `@sqowe/remote-protocol`
 │       ├── src/          entry "." — `remote-envelope.ts` (the wire contract), the crypto, the
 │       │                 inner messages, the handshake, pairing, the phone's clients
 │       ├── src/host/     entry "./host" — the host side a host app runs on the computer
@@ -84,7 +85,7 @@ wingman-relay/
 │                      and installs it into `loader/`
 ├── loader/            the phone page's built files, which the relay serves
 ├── docs/
-│   ├── protocol.md    the whole contract with the extension
+│   ├── protocol.md    the whole contract with a host app
 │   └── self-hosting.md how to deploy it, with the free-tier arithmetic
 ├── Dockerfile         multi-stage build of the Node target
 ├── docker-compose.yml the Node target behind a reverse proxy
@@ -112,7 +113,7 @@ through `@sqowe/remote-protocol/envelope`; there is no copy to keep in step. Cod
 WebSocket handshake, the bearer-token check, the per-IP rate limit, the keep-alive, the frame size
 cap at the socket, and the serving of the phone's page from `loader/`. One process holds the whole
 routing table in memory, and nothing survives a restart. `src/node/index.ts` reads the environment,
-starts the relay, and prints where to point Wingman. Coding rules:
+starts the relay, and prints where to point a host app. Coding rules:
 [AI_NODE_TARGET.md](AI_NODE_TARGET.md).
 
 ### 4.3 Cloudflare Workers target
@@ -130,11 +131,11 @@ so this target has no keep-alive code of its own, unlike the Node target. Coding
 
 ### 4.4 External contracts
 
-- **The Sqowe Wingman extension** — the other half of the system. It speaks the same envelope,
-  which now lives in `@sqowe/remote-protocol` (`packages/remote-protocol`) and which the relay
-  imports; the extension keeps its own copies until it switches to the package. The package also
-  holds the encrypted channel, pairing and the host side, but the relay imports none of it: it
-  sees only the envelope.
+- **The host apps** — the other half of the system. **Sqowe Wingman**, a VS Code extension, is
+  built but not released; it speaks the same envelope from `@sqowe/remote-protocol`
+  (`packages/remote-protocol`), which the relay imports too. **Sqowe Pilot**, a desktop app, is
+  designed to be the second and has not started. The package also holds the encrypted channel,
+  pairing and the host side, but the relay imports none of it: it sees only the envelope.
 - **The Cloudflare Workers platform** — Durable Objects, the WebSocket Hibernation API, the
   Durable Object's key-value storage, the static-assets binding, and the 16 KiB attachment limit
   that shapes the state split.
@@ -149,7 +150,7 @@ so this target has no keep-alive code of its own, unlike the Node target. Coding
 The host comes online, announces its machine and its allow-list, and the phone joins the room:
 
 ```
- host (VS Code)                        relay                            device (phone)
+ host (the app)                         relay                            device (phone)
      │  GET /ws/v1/host?machine=M   (Authorization: Bearer <token>)
      │ ──────────────────────────────► │  token checked before the upgrade → 401
      │ ◄────────────────────────────── │  101, then {"op":"welcome","rev":1}
@@ -210,8 +211,8 @@ pairing sessions — and the reason is in [AI_CF_TARGET.md](AI_CF_TARGET.md).
   Workers target through the `[assets]` binding on `./loader`, with the Worker running before the
   assets (`run_worker_first = true`) so that every file passes through the relay's own code.
 - **Secrets** — the relay token exists in exactly two places: the relay's environment (or the
-  Wrangler secret store) and the extension's VS Code `SecretStorage`. Never in a file, a log line,
-  an image layer or `settings.json`.
+  Wrangler secret store) and the host app's secret store — VS Code's `SecretStorage` for Sqowe
+  Wingman. Never in a file, a log line, an image layer or `settings.json`.
 - **State** — the relay holds no database and no state that survives a restart on Node. On
   Cloudflare the Durable Object's storage keeps the machine's *routing* state (allow-list,
   pairing channels, ownership) so it survives hibernation; it never holds message contents.

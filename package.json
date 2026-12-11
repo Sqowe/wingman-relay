@@ -7,7 +7,7 @@
     "packages/remote-protocol",
     "packages/loader"
   ],
-  "description": "A self-hosted relay that connects a Sqowe Wingman session to a phone browser",
+  "description": "A self-hosted relay that lets a Sqowe app's session on a computer be continued from a phone browser",
   "license": "MIT",
   "engines": {
     "node": ">=22.12.0"

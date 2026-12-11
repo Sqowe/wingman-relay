@@ -39,7 +39,7 @@ Adapter rules live in [AI_NODE_TARGET.md](AI_NODE_TARGET.md) and
   (`RELAY_HOST_OPS`, `RELAY_DEVICE_OPS`, `RELAY_PAIR_OPS`, `RELAY_TO_HOST_OPS`,
   `RELAY_TO_DEVICE_OPS`, `RELAY_TO_PAIR_OPS`). The lists are pinned by a test, so an op that is
   added to the parser but not to the list fails the suite.
-- An addition the extension may need to know about raises `RELAY_REVISION` (sent in `welcome`), and
+- An addition a host app may need to know about raises `RELAY_REVISION` (sent in `welcome`), and
   gets a row in the revision table of `docs/protocol.md`. The path version changes only for a
   breaking change.
 - The phone's close codes (`RELAY_CLOSE_*`) are part of the contract: a phone acts on them (retry,
@@ -119,8 +119,8 @@ Adapter rules live in [AI_NODE_TARGET.md](AI_NODE_TARGET.md) and
 
 ## Language & style
 
-- TypeScript `strict`, ESM, `NodeNext` resolution — relative imports end in `.js`
-  (`from './envelope.js'`).
+- TypeScript `strict`, ESM, `NodeNext` resolution — relative imports end in `.js`; the envelope is
+  imported from the package (`from '@sqowe/remote-protocol/envelope'`).
 - Explicit return types on exported functions; no `any`; narrow with the type guards
   (`isPlainObject`, `isId`, `isCiphertext`) rather than with casts.
 - JSDoc on every exported symbol, saying **why** rather than what. The module headers are the

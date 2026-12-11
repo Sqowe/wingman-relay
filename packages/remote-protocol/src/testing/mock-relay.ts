@@ -269,7 +269,7 @@ export class MockRelay {
 
     const httpServer = http.createServer((_req, res) => {
       res.writeHead(404, { 'Content-Type': 'text/plain' });
-      res.end('This is a Wingman relay. It speaks WebSocket, not HTTP.\n');
+      res.end('This is a relay. It speaks WebSocket, not HTTP.\n');
     });
 
     const relay = new MockRelay(server, resolved);

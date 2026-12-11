@@ -2,22 +2,23 @@
 
 # wingman-relay
 
-A self-hosted relay that lets a **Sqowe Wingman** session in VS Code be continued from a phone
-browser: it routes end-to-end encrypted frames between the extension and one or more phones, stores
-nothing, and understands nothing about what it carries. The relay is deployed by the user — on their
-own Node server or on Cloudflare Workers — and is the only piece of infrastructure Remote Control
-needs.
+A self-hosted relay that lets a **Sqowe app's** session on a computer be continued from a phone
+browser: it routes end-to-end encrypted frames between the host app and one or more phones, stores
+nothing, and understands nothing about what it carries. One relay serves every Sqowe app. The
+relay is deployed by the user — on their own Node server or on Cloudflare Workers — and is the only
+piece of infrastructure Remote Control needs.
 
-> Status: **implemented, not yet used by a released extension** — the routing core, both
+> Status: **implemented, not yet used by a released host app** — the routing core, both
 > deployment targets, the protocol contract and the self-hosting guide are built, and `loader/`
-> holds the phone's loader, built here from `packages/loader`. The extension's side of the
-> connection is built too but not released, and the manual test on a phone is still to be made.
-> One behaviour suite runs against both targets and against the mock relay (238 tests in all);
-> the protocol package in `packages/remote-protocol` — the protocol, the host side and the test
-> tools — has its own 623.
+> holds the phone's loader, built here from `packages/loader`. Sqowe Wingman's side of the
+> connection is built too but not released, Sqowe Pilot's is designed but not built, and the owner
+> has it working on an Android phone and an iPad. One behaviour suite runs against both targets
+> and against the mock relay (238 tests in all); the protocol package in `packages/remote-protocol` —
+> the protocol, the host side and the test tools — has its own 623; the loader package in
+> `packages/loader` has its own 139.
 > [ARCHITECTURE.md](ARCHITECTURE.md) is the authoritative design source, and
 > [docs/protocol.md](docs/protocol.md) is the **only** full description of the wire contract — the
-> extension's design document points here rather than repeating it. The design that produced the
+> host apps' design documents point here rather than repeating it. The design that produced the
 > relay lives in the sibling **Sqowe Wingman** repository
 > (`../sqowe-wingman/docs/design/remote-control.md`); it is private, and is not copied here.
 >
@@ -27,7 +28,7 @@ needs.
 
 1. [ARCHITECTURE.md](ARCHITECTURE.md) — system structure, components, stability zones.
 2. The relevant `AI_*.md` file(s) for the code you are touching — coding rules (see below).
-3. [docs/protocol.md](docs/protocol.md) — the whole contract with the extension: the envelope, the
+3. [docs/protocol.md](docs/protocol.md) — the whole contract with a host app: the envelope, the
    limits, and the rules a relay must follow.
 4. [docs/self-hosting.md](docs/self-hosting.md) — how to deploy it, the free-tier arithmetic, the
    troubleshooting table.
@@ -76,8 +77,9 @@ needs.
   before it admits a device; the Cloudflare target needs the machine id in `?machine=` to route
   the upgrade at all, and the Node target binds the host to it at the upgrade too (falling back to
   the first `open` only when the query is absent); and a refused phone is a connection that opens
-  and is closed with a code, not a failed upgrade. This repository
-  has no semantic index — grep `src/core/router.ts` for the routing rules,
+  and is closed with a code, not a failed upgrade. A clone of this repository has no semantic
+  index; when an `.index/` directory is there (it is not committed, and it may be stale), search
+  it first, then grep `src/core/router.ts` for the routing rules,
   `packages/remote-protocol/src/remote-envelope.ts` for the ops and the limits, and read
   `docs/protocol.md` before describing how the relay behaves. Cite `file:line` so the claim is
   checkable. Having built the thing in this same session is **not** verification — that memory is
@@ -92,12 +94,14 @@ needs.
   suite per package; esbuild only to bundle the Worker for the workerd test (and, in the package,
   the machine id's cross-process test); Miniflare/workerd for the Cloudflare target's integration
   test.
-- **Gates** — `npm test` (the relay's 238 tests and the protocol package's 623) and
+- **Gates** — `npm test` (the relay's 238 tests, the protocol package's 623 and the loader
+  package's 139) and
   `npm run typecheck` (the packages, the Node target *and* the Cloudflare
   target — a change in one is not type-checked by the other).
 - **Secrets** — the relay token comes from the environment (`RELAY_TOKEN`), or from
   `npx wrangler secret put RELAY_TOKEN` on Workers. It never goes into a file, a log line, the
-  Docker image or `settings.json`; the extension keeps its copy in VS Code's `SecretStorage`.
+  Docker image or `settings.json`; the host app keeps its copy in its own secret store — VS Code's
+  `SecretStorage` for Sqowe Wingman.
 - **Deploying** — Docker for the Node target (compose binds `127.0.0.1`, so a TLS-terminating
   reverse proxy sits in front), Wrangler for the Cloudflare target. No database, no ORM, no web
   framework, no bundler for the Node target, and no CI pipeline yet — the gates are local.

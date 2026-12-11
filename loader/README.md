@@ -55,7 +55,7 @@ What it does:
   relay's public interface. This `README.md` is the one file that stays.
 - **Writes `VERSION`**: which loader was installed and when. The operator
   needs it when the phone says "update your relay" — that notice means the
-  loader served here is older than the extension expects.
+  loader served here is older than the app expects.
 
 The loader installed here is the one `VERSION` names. If this directory ever
 loses `index.html`, the relay itself keeps routing, but the phone cannot open

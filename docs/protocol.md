@@ -1,8 +1,8 @@
 # The relay protocol
 
-The relay is a dumb pipe. It routes encrypted frames between a VS Code window
-(the **host**) and one or more phones, stores nothing, and understands nothing
-about what it carries.
+The relay is a dumb pipe. It routes encrypted frames between a window or
+instance of a host app (the **host**) and one or more phones, stores nothing,
+and understands nothing about what it carries.
 
 This document is the whole contract. Everything a relay implementation has to
 do is here.
@@ -18,7 +18,7 @@ read or forge frames, and it cannot replay them:
   frame fails.
 
 What the relay *does* learn: the machine id, the room ids, the device ids,
-and the timing and size of the traffic. Nothing else — every Wingman message
+and the timing and size of the traffic. Nothing else — every message of the app
 travels inside the ciphertext.
 
 Because the relay serves the phone's page, it is also trusted not to alter
@@ -47,10 +47,10 @@ does the binding. Either way the binding happens once, and it never changes.
 
 ### Who is connected
 
-- **A host connection is one VS Code window.** A machine with three windows
-  open has three host connections, each opening its own room. They share the
-  machine's device list, because the devices are paired with the machine
-  rather than with a window.
+- **A host connection is one window or instance of the app.** A machine with
+  three of them open has three host connections, each opening its own room.
+  They share the machine's device list, because the devices are paired with
+  the machine rather than with a window.
 - **A device connection is one phone.** It carries frames for *several* rooms
   at once — the phone attaches to every window the machine has open.
 - **A pairing session is one phone, pairing.** It is machine-scoped.
@@ -65,8 +65,8 @@ When a connection claims a name that is already taken — a device id or a
 pairing id — the older connection is **revoked**: it is closed and
 unregistered, so a superseded peer cannot keep sending frames.
 
-The same holds for a **room**. A room id is created once per VS Code window
-and kept across that window's reconnects, so a newer host connection of the
+The same holds for a **room**. A room id is created once per window or
+instance and kept across its reconnects, so a newer host connection of the
 same machine that opens a room an older connection holds is the window
 coming back — after a network change the relay often still holds the old
 connection, because the keep-alive has not noticed yet. The newer connection
@@ -112,10 +112,11 @@ come back opens its room before it sends its device list, and a phone that
 connects in between must not be told it was unpaired.
 
 The device list is the **machine's**, not a window's: every window reads it
-from the same VS Code secret storage and announces the same list, so the relay
-keeps one, and the latest announcement replaces it. When two windows' lists
-differ, one has not caught up with a change yet, and the latest announcement
-is the newer truth. What belongs to live connections is the **readiness**: the
+from the same secret store (VS Code's `SecretStorage` for Sqowe Wingman) and
+announces the same list, so the relay keeps one, and the latest announcement
+replaces it. When two windows' lists differ, one has not caught up with a
+change yet, and the latest announcement is the newer truth. What belongs to
+live connections is the **readiness**: the
 machine admits phones only while at least one window that has announced on
 its current connection is still connected. A reconnecting window has not
 announced on its new connection, so if it was the only announcer, phones are
@@ -126,13 +127,13 @@ a request over the rate limit are refused at the HTTP level, before the
 upgrade: the host is not a browser and its WebSocket client reads the
 status, and a request over the limit must not cost an accepted connection.
 
-The token is chosen by whoever deploys the relay. It lives in the extension's
-`SecretStorage` and is entered once, with **Wingman: Set Remote Relay
-Token**.
+The token is chosen by whoever deploys the relay. It lives in the host app's
+secret store and is entered once — in Sqowe Wingman, VS Code's `SecretStorage`,
+with **Wingman: Set Remote Relay Token**.
 
 ### The host's `machine` query parameter
 
-The extension sends its machine id on the host path. The Cloudflare target
+The host app sends its machine id on the host path. The Cloudflare target
 **needs** it, because there the Durable Object that owns a machine is chosen
 by name — the upgrade cannot be routed without it.
 
@@ -230,7 +231,7 @@ rooms after a hibernation.
 | Ciphertext per frame | 1 MiB | Comfortably inside a base64 payload; bounds what one peer can push through. |
 | WebSocket message | ~1.34 MiB | The ciphertext travels as base64, so the message limit has to allow for that — otherwise a valid frame is refused before it is ever parsed. The same bound is checked *before* the message is decoded, on both targets. |
 | Devices per machine | 64 | A phone has a handful of sessions, not hundreds. |
-| Rooms per machine | 64 | One room per VS Code window. |
+| Rooms per machine | 64 | One room per window or instance of the app. |
 | Pairing channels per machine | 64 | A pairing code lives for five minutes and is used once. |
 | Id length | 128 characters | Ids are random, not human-written. |
 | Connections per IP | 20 per minute | Stops a stranger from opening rooms in bulk. The limit applies to **every** endpoint, not only the host's. |
@@ -334,10 +335,10 @@ The envelope version lives in the path (`/ws/v1/…`). It changes only in
 backward-compatible ways: new ops are added, existing ones keep their
 meaning, and no field is ever repurposed.
 
-This matters because **a self-hosted relay lags behind the Marketplace
-extension** — it is updated whenever its owner gets to it. The extension
-declares the minimum it needs and says so plainly when a relay is older
-("update your relay"), rather than failing obscurely.
+This matters because **a self-hosted relay lags behind the host app** — it is
+updated whenever its owner gets to it. The app declares the minimum it needs
+and says so plainly when a relay is older ("update your relay"), rather than
+failing obscurely.
 
 The path alone cannot say that: a relay that is older but still speaks `v1`
 would silently drop an op it does not know. So within `v1` the relay also has
@@ -349,8 +350,8 @@ connection. A relay that sends no `welcome` is revision 0.
 | 0 | The `v1` envelope. |
 | 1 | `welcome`; a reconnecting window takes its room over; phones refused with close codes `4403` / `4404` / `4503`; host frames and pairing frames limited to the window's own rooms and channels; no pairing frames over a device connection. |
 
-The phone's UI cannot lag: the extension delivers it through the encrypted
-channel, so the phone always runs the UI of the installed extension. The
+The phone's UI cannot lag: the host app delivers it through the encrypted
+channel, so the phone always runs the UI of the installed app. The
 loader the relay serves is the part that can be old, and it is versioned the
 same way.
 
@@ -361,6 +362,6 @@ in `packages/remote-protocol` of this repository. The relay imports it through
 `@sqowe/remote-protocol/envelope`, and a host app imports it from the package
 too — so there is one copy, and a change to it reaches both sides at once.
 
-A host app that has not switched to the package yet may still carry a copy of
-the envelope's body. That copy has to be changed together with the package
-until it goes.
+Sqowe Wingman imports the package. A host app that still carries a copy of the
+envelope's body has to change that copy together with the package until it
+goes.

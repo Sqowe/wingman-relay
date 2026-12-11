@@ -35,9 +35,10 @@ where this sits; this file is the coding contract. The routing rules live in
   (`Authorization: Bearer <token>`) — no prefix match, no partial comparison, no fallback that lets
   an empty token through.
 - The host's `?machine=` query **binds** the host to that machine at the upgrade: its first `open`
-  must name the same machine, and an `open` for another one is dropped by the core. The extension
-  always sends the query; the Cloudflare target needs it for the routing itself, and the Node
-  target uses it to bind before a single frame is exchanged.
+  must name the same machine, and an `open` for another one is dropped by the core. The host side
+  always sends the query (`relayWebSocketUrl` of `@sqowe/remote-protocol/host`); the Cloudflare
+  target needs it for the routing itself, and the Node target uses it to bind before a single
+  frame is exchanged.
 - A device is admitted only when the core's `deviceAdmission` says `ok` — a host online that has
   announced that device id; a pairing session likewise through `pairAdmission`. Missing
   `machine`/`device`/`pair` parameters are a 400, not a guess. The rate limit is checked first and
@@ -76,8 +77,8 @@ where this sits; this file is the coding contract. The routing rules live in
 - `RELAY_TRUST_PROXY` makes the relay believe `X-Forwarded-For` (first entry = the client). Enable
   it only when the proxy is the **only** thing that can reach the relay and it **overwrites** the
   header rather than appending to it — otherwise a stranger can forge their address.
-- The token never goes into a file, a log line, an image layer or a `settings.json`. The
-  extension keeps its copy in VS Code's `SecretStorage`.
+- The token never goes into a file, a log line, an image layer or a `settings.json`. The host app
+  keeps its copy in its own secret store — VS Code's `SecretStorage` for Sqowe Wingman.
 - `stop()` must not hang: terminate the sockets, cap the HTTP close, and unref the timer — a test
   helper that never returns is a hung suite.
 

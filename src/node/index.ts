@@ -2,13 +2,13 @@
  * The relay's entry point.
  *
  * Reads its configuration from the environment, starts the relay, and prints
- * where to point Wingman. Nothing else: the relay has no configuration file,
+ * where to point a host app. Nothing else: the relay has no configuration file,
  * no database and no admin UI — it is a dumb pipe, and the only thing its
  * owner has to think about is the token.
  *
  * | Variable      | Meaning                                        | Default |
  * |---------------|------------------------------------------------|---------|
- * | `RELAY_TOKEN` | The token the extension presents. Required.     | —       |
+ * | `RELAY_TOKEN` | The token the host app presents. Required.      | —       |
  * | `RELAY_PORT`  | The port to listen on.                          | `8080`  |
  * | `RELAY_HOST`  | The address to bind.                           | `0.0.0.0` |
  * | `RELAY_TRUST_PROXY` | Believe `X-Forwarded-For` for the rate limit. | `false` |
@@ -39,7 +39,8 @@ async function main(): Promise<void> {
   });
 
   console.log(`wingman-relay listening on ${host}:${relay.port}`);
-  console.log(`  extension: set "sqoweWingman.remote.relayUrl" to https://<your-address>`);
+  console.log(`  app:       point your Sqowe app at https://<your-address>`);
+  console.log(`             (Sqowe Wingman: the "sqoweWingman.remote.relayUrl" setting)`);
   console.log(`  phone:     open https://<your-address>/pair#… on the device that will pair`);
 
   const shutdown = (): void => {

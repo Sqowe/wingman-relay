@@ -1,7 +1,8 @@
 # Self-hosting the relay
 
 The relay is the one piece of infrastructure Remote Control needs. You deploy
-your own, on your own hardware or hosting, and point the extension at it.
+your own, on your own hardware or hosting, and point your Sqowe app at it.
+One relay serves every Sqowe app.
 
 Nobody else runs one for you, on purpose: the relay serves the phone's page,
 so it has to be one you trust.
@@ -139,7 +140,7 @@ file and no admin UI.
 
 | Variable | Meaning | Default |
 |---|---|---|
-| `RELAY_TOKEN` | The token the extension presents. **Required** — the relay refuses to start without it. | — |
+| `RELAY_TOKEN` | The token the host app presents. **Required** — the relay refuses to start without it. | — |
 | `RELAY_PORT` | The port to listen on. | `8080` |
 | `RELAY_HOST` | The address to bind. | `0.0.0.0` |
 | `RELAY_TRUST_PROXY` | Believe `X-Forwarded-For` for the rate limit. | `false` |
@@ -155,9 +156,13 @@ A value that is not a whole number of milliseconds falls back to the default
 rather than being used — a mistyped variable must not turn the keep-alive
 into a 1 ms ping storm.
 
-## 3. Point Wingman at it
+## 3. Point your app at it
 
-In VS Code, with the Sqowe Wingman extension:
+One relay serves every Sqowe app. Each app has its own machine id, so each
+gets its own paired phones and its own rooms; they all point at the same
+address with the same token.
+
+**Sqowe Wingman** (VS Code) — built, not yet released:
 
 1. **Wingman: Set Remote Relay Token** — paste your token. It is stored in
    VS Code's `SecretStorage`, not in `settings.json`.
@@ -167,10 +172,13 @@ In VS Code, with the Sqowe Wingman extension:
 
 The status bar shows the relay item while it runs.
 
+**Sqowe Pilot** (the desktop app): its Remote Control is designed, not built;
+there is nothing to point at yet.
+
 ## 4. Pair a phone
 
-**Wingman: Pair a Phone** shows a QR code. On the phone, open the relay's
-page and scan it.
+In Sqowe Wingman, **Wingman: Pair a Phone** shows a QR code. On the phone,
+open the relay's page and scan it.
 
 On iOS there is one wrinkle: a Home Screen web app has storage separate
 from Safari, so a key stored while the page was open in Safari is not visible
@@ -194,18 +202,18 @@ relay logs nothing at all.
 docker compose logs -f relay
 ```
 
-If the phone cannot connect, the extension's own output channel
-(**Wingman: Show Log**, or the "Sqowe Wingman" output panel) has the reason.
+If the phone cannot connect, the app's own output channel (in Sqowe Wingman:
+**Wingman: Show Log**, or the "Sqowe Wingman" output panel) has the reason.
 
 ## Troubleshooting
 
 | Symptom | Likely cause |
 |---|---|
-| The phone shows "update your relay" | The relay is older than the extension needs. Update the relay — the envelope version is in the path. |
+| The phone shows "update your relay" | The relay is older than the app needs. Update the relay — the envelope version is in the path. |
 | The phone connects but sees no transcript | The host is not online, or the phone attached to a different room. Check the room list on the phone. |
 | The phone cannot be paired | The pairing request timed out (5 minutes), or the pairing secret was already used. Pair again. |
 | Push notifications do not arrive | iOS: the page must be a Home Screen web app, and permission needs a tap. Android: the page must be open once to subscribe. |
-| The relay refuses every connection | The token in the extension and the relay do not match. |
+| The relay refuses every connection | The token in the app and the relay do not match. |
 | The log says `closed a connection that did not answer the keep-alive ping` | The peer behind it is gone — a sleeping laptop, a dropped network. The connection is closed on purpose; the client reconnects on its own. |
 | `/pair` says "The phone page has not been built into this relay yet" | The `loader/` directory has lost `index.html`. Install the loader again — see "Building the loader" below. |
 
@@ -240,7 +248,7 @@ The installation refuses an incomplete loader — a loader installed half-way wo
 break the phone's page, and the relay would say nothing about it — and it
 writes `loader/VERSION`, which records what was installed and when. That is
 the first thing to look at when the phone says "update your relay": the
-notice means the loader served here is older than the extension expects.
+notice means the loader served here is older than the app expects.
 
 The running relay picks the new files up only once it is deployed again:
 `npx wrangler deploy` on Cloudflare, `docker compose up -d --build` with
@@ -248,6 +256,6 @@ Docker. A relay started with `npm start` reads the files from disk, so it
 serves the new loader at once.
 
 The copy is rare on purpose: the phone's UI never lags behind, because the
-extension delivers it through the encrypted channel. The loader is the one
-part of the system that can be old, and it is versioned so that an old
-loader is told to update rather than failing.
+app delivers it through the encrypted channel. The loader is the one part of
+the system that can be old, and it is versioned so that an old loader is told
+to update rather than failing.

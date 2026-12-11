@@ -6,6 +6,32 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed — the Sqowe remote kit, stage K4: the documents
+
+The documents speak of a host app, not of one extension: the relay serves
+every Sqowe app, and each app has its own machine id, its own paired phones
+and its own rooms.
+
+- **A host app everywhere.** `README.md`, `ARCHITECTURE.md`, `CLAUDE.md`,
+  `docs/protocol.md` and `docs/self-hosting.md` say "a host app" and "a
+  window or instance of the app" where they said "the extension" and "a VS
+  Code window". Sqowe Wingman stays where the steps are its own — its
+  commands, its settings, its `SecretStorage`.
+- **Sqowe Pilot is named as the second app**, with what is true of it: its
+  Remote Control is designed, not built. Sqowe Wingman's side is built but
+  not released.
+- **What was false is corrected.** `ARCHITECTURE.md` no longer says the
+  extension keeps its own copy of the envelope — it imports the package;
+  `AI_CORE.md` no longer shows an import of `./envelope.js`, which does not
+  exist. The status paragraphs no longer say a manual test on a phone is
+  still to be made: the owner has it working on an Android phone and an iPad.
+  The test counts are 238 / 623 / 139.
+- **Two strings in the code** named Wingman: the line the Node target prints
+  at start, and the mock relay's answer to plain HTTP.
+- **`CLAUDE.md` on the semantic index**: a clone of the repository has none;
+  when an `.index/` directory is there, search it first.
+- `package.json`'s description.
+
 ### Added — the Sqowe remote kit, stage K3, step 4: the relay serves loader 2
 
 The phone's page the relay serves is loader 2, built here, and stage K3 is

@@ -1,18 +1,21 @@
 # wingman-relay
 
-A self-hosted relay that lets a **Sqowe Wingman** session in VS Code be
+A self-hosted relay that lets a **Sqowe app's** session on your computer be
 continued from a phone browser: read the transcript, send a prompt, stop the
-agent, and answer the questions it asks.
+agent, and answer the questions it asks. One relay serves every Sqowe app:
+each app has its own machine id, and so its own paired phones and rooms.
+Sqowe Wingman in VS Code is the first; Sqowe Pilot, the desktop app, is
+designed to be the second.
 
-The relay is a dumb pipe. It routes encrypted frames between the extension
-and one or more phones, stores nothing, and understands nothing about what it
-carries.
+The relay is a dumb pipe. It routes encrypted frames between the app on the
+computer and one or more phones, stores nothing, and understands nothing
+about what it carries.
 
 ```
-  phone browser                relay (this)                VS Code
+  phone browser                relay (this)              the computer
   ┌────────────┐   wss    ┌────────────────┐   wss    ┌────────────┐
-  │ loader +  │ ◄──────► │ routes frames  │ ◄──────► │ Sqowe      │
-  │ the UI    │ ciphertext│ stores nothing │ciphertext│ Wingman    │
+  │ loader +  │ ◄──────► │ routes frames  │ ◄──────► │ a Sqowe    │
+  │ the UI    │ ciphertext│ stores nothing │ciphertext│ app        │
   └────────────┘          └────────────────┘          └────────────┘
 ```
 
@@ -21,8 +24,8 @@ carries.
 Nobody else runs one for you, on purpose.
 
 - The relay serves the phone's page, so it has to be one you trust.
-- The extension connects **outbound** to it — no port is opened on your
-  computer.
+- The app on the computer connects **outbound** to it — no port is opened on
+  your computer.
 - Everything is **end-to-end encrypted**. The relay sees ids, timing and
   sizes, and nothing else; it cannot read, forge or replay a frame.
 
@@ -50,8 +53,8 @@ docker compose up -d
 ```
 
 Either way, put it behind HTTPS — Web Push and WebCrypto both need a secure
-context — and then point the extension at it with **Wingman: Set Remote
-Relay Token** and the `sqoweWingman.remote.relayUrl` setting.
+context — and then point your app at it. In Sqowe Wingman that is **Wingman:
+Set Remote Relay Token** and the `sqoweWingman.remote.relayUrl` setting.
 
 The full guide, including the free-tier arithmetic and the troubleshooting
 table, is in [docs/self-hosting.md](docs/self-hosting.md).
@@ -118,8 +121,9 @@ npm run build
 
 ## Security notes
 
-- The relay token is the only secret, and it lives in the extension's
-  `SecretStorage` — never in `settings.json`, never in the image.
+- The relay token is the only secret, and it lives in the app's own secret
+  store — VS Code's `SecretStorage` for Sqowe Wingman — never in
+  `settings.json`, never in the image.
 - A device is refused unless the host has announced its id, so no
   ciphertext is ever exchanged with a stranger. A phone is refused with a
   close code a browser can read — "not paired", "machine offline", "unknown
