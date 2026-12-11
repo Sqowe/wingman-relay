@@ -3,6 +3,11 @@
   "version": "0.1.0",
   "description": "The Sqowe remote protocol: the relay envelope, frame encryption, the handshake, pairing, the phone's clients, and the host side a host app runs on the computer",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sqowe/wingman-relay.git",
+    "directory": "packages/remote-protocol"
+  },
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -33,11 +38,17 @@
     "dist",
     "envelope",
     "host",
-    "testing"
+    "testing",
+    "src",
+    "!src/**/*.test.ts"
   ],
+  "publishConfig": {
+    "access": "public"
+  },
   "sideEffects": false,
   "scripts": {
     "build": "tsc -b tsconfig.json && node scripts/write-subpath-stubs.mjs",
+    "prepublishOnly": "npm run build",
     "typecheck": "tsc --noEmit -p tsconfig.test.json",
     "test": "vitest run"
   },

@@ -6,6 +6,31 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added — the Sqowe remote kit, stage K5, preparation: the package is ready to publish
+
+`@sqowe/remote-protocol` can be published to npm as it is; the first publish is
+the owner's step.
+
+- **A README for the package** — what the four entries hold, what each needs,
+  and a short example of each side — and the **LICENSE** text beside it: the
+  licence was named in `package.json`, the file was not in the package.
+- **`publishConfig.access: "public"`**: a scoped package is private by default,
+  and the flag must not have to be remembered. **`repository`** points at the
+  public mirror, with the package's directory.
+- **`prepublishOnly` builds the package**, so `dist/` and the stub directories
+  are the build of the sources being published.
+- **`src/` is published, without its tests**: the source maps in `dist/` point
+  at `../src`, and those files were not in the tarball. `npm pack --dry-run`:
+  172 files, 308 kB.
+- **`PushSendFunction` takes the package's own `PushSendOptions`** — the shape
+  `web-push` takes, declared in the package, as `remote-crypto` declares
+  `CryptoKey` — so a consumer's TypeScript reads the host entry without a
+  type package. Checked with a consumer installed from the tarball: all four
+  entries import in Node, and `tsc` with `skipLibCheck` off passes under both
+  `NodeNext` and the old `node` resolution.
+- **`AI_REMOTE_PROTOCOL.md` gains "Releasing"**: by hand, from a committed
+  state, after the gates.
+
 ### Changed — the Sqowe remote kit, stage K4: the documents
 
 The documents speak of a host app, not of one extension: the relay serves

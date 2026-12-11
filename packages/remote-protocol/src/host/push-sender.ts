@@ -26,7 +26,7 @@
 // by name (`WebPushError` yes, `sendNotification` and `generateVAPIDKeys`
 // no), so the package is imported whole and read from its default export —
 // the form that works under Node's ESM and under a bundler alike.
-import webPush, { type RequestOptions } from 'web-push';
+import webPush from 'web-push';
 import { checkPushEndpoint, pushEndpointHost, type PushSubscriptionRecord } from './push-subscription.js';
 import type { VapidKeys } from './push-store.js';
 import type { PushNotice } from './push-policy.js';
@@ -44,11 +44,33 @@ export type PushSendResult =
   /** It did not go out — try again with the next notice. */
   | { kind: 'failed'; reason: string };
 
+/**
+ * What one send is made with — the options `web-push` takes, declared here.
+ *
+ * Declared locally rather than taken from `web-push`'s own types, as
+ * `remote-crypto` declares `CryptoKey`: the published declarations must not
+ * need a type package the consumer has not installed, and `web-push` ships
+ * none. It is the shape the sender builds, and it is assignable to
+ * `web-push`'s `RequestOptions`.
+ */
+export interface PushSendOptions {
+  /** The machine's VAPID key pair and the subject (RFC 8292). */
+  vapidDetails: { subject: string; publicKey: string; privateKey: string };
+  /** How long the push service keeps the message, in seconds. */
+  TTL: number;
+  urgency: 'high' | 'normal';
+  /** The identifier the push service coalesces notifications by. */
+  topic?: string;
+  contentEncoding: 'aes128gcm';
+  /** The socket's timeout, in milliseconds. */
+  timeout: number;
+}
+
 /** The part of `web-push` the sender uses — a test gives its own. */
 export type PushSendFunction = (
   subscription: PushSubscriptionRecord,
   payload: string,
-  options: RequestOptions,
+  options: PushSendOptions,
 ) => Promise<{ statusCode: number }>;
 
 /** What one send needs. */
@@ -87,7 +109,7 @@ export class PushSender {
     const refused = checkPushEndpoint(request.subscription.endpoint);
     if (refused !== undefined) return { kind: 'refused', reason: refused };
     const host = pushEndpointHost(request.subscription.endpoint);
-    const options: RequestOptions = {
+    const options: PushSendOptions = {
       vapidDetails: {
         subject: request.subject,
         publicKey: request.vapid.publicKey,

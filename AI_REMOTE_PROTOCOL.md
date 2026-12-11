@@ -29,6 +29,11 @@ envelope's own rules (backward compatibility, strict parsing, the limits) live i
   installs them, and the relay's own image (`npm ci --omit=dev`) does not get them. They are pinned
   in `devDependencies` for the package's tests. A new third-party import in `host/` adds a peer
   dependency here, and an import in the main entry is not allowed at all.
+- **A published declaration takes no type from a peer dependency.** `web-push` and `qrcode` ship
+  no types of their own, so a declaration that named one would need a type package the consumer
+  has not installed. Declare the shape locally, as `remote-crypto` declares `CryptoKey` and
+  `push-sender` declares `PushSendOptions`; the `@types` packages stay in `devDependencies`, for
+  this package's own compilation.
 - `web-push` and `jsqr` are CommonJS. Import the package's default export and read its functions
   from that object (`webPush.sendNotification`, `jsQRModule.default`). Node's ESM loader does not
   find their exports by name, even where the types say it does.
@@ -91,3 +96,21 @@ They are constants, not names a user sees.
   `runRelaySuite('mock relay', …)` against it (see [AI_TESTS.md](AI_TESTS.md)). A change to the
   relay's routing rules is not done until the mock passes too. Never special-case the suite for
   the mock.
+
+## Releasing
+
+- The package is published **by hand, from this repository** — there is no CI. The scope `@sqowe`
+  is the owner's user scope: npm grants a scope with the user account, so no organization is
+  needed.
+- The gates come first: `npm test` and `npm run typecheck` at the repository's root.
+- Publish only a **committed** state: `cd packages/remote-protocol && npm publish`. The
+  `prepublishOnly` script builds the package, so `dist/` and the three stub directories are the
+  build of the sources being published; they are build output and are not in git.
+- The package is **public**: `publishConfig.access` is `public`, so no flag has to be remembered.
+  Publishing needs two-factor authentication on the account (or a granular access token that
+  bypasses it).
+- `npm pack --dry-run` in the package directory shows what goes into the tarball: `dist/`, the
+  three stub directories, `src/` without its tests (the source maps point at it), `README.md`,
+  `LICENSE` and `package.json`.
+- A published version cannot be taken back after 72 hours, only deprecated. Every publish is a
+  new version number in `package.json`; a number is never reused.
