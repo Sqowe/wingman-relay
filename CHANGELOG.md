@@ -6,6 +6,35 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — the phone does not retry a computer in a loop
+
+The phone's retries against a computer that cannot serve it were bounded by nothing. Sqowe
+Pilot's design records the symptom (its §12, 2026-12-11): a page paired with a host that has no
+phone UI "is reconnected to in a loop".
+
+- **The path that remark names never retried.** Checked with the real `DeviceClient` against the
+  real `DeviceSession` over the mock relay: a host without a phone UI answers `versionNotice`
+  (`update-extension`) and closes, and the phone fails the room and leaves it — one greeting, and
+  no more.
+- **A room whose session broke is greeted again after a wait that doubles** — from `roomRetryMs`
+  (5 s) to the new `roomRetryCapMs` (60 s), with the jitter the connection's waits have. The
+  waits start again from the first one when the room becomes ready. Before: a fixed 5 s, for
+  ever. The wait is kept **per room in the client**, not on the session: a room that leaves the
+  relay's list and comes back is a new session, and it waits out what is left of its wait
+  instead of being greeted at once.
+- **A connection that was listed rooms and dropped at once no longer restarts its wait from the
+  beginning.** Being listed rooms says nothing about whether the connection lasts; only a session
+  that becomes ready, or a connection that stayed up 30 s, does.
+- **A room that failed is not greeted again the moment it comes back in the relay's list** — it
+  shows why and waits, the wait doubling across sessions as well as within one, and the memory
+  runs out after ten minutes. A window whose room opens and closes had the phone greet it as
+  fast as it flapped; a host that refused it was greeted again at the first wait. **A greeting
+  also reserves the room's next one**: a room that leaves the list and comes back while a
+  greeting is still under way waits, instead of being greeted on every flap.
+- Eight tests in `src/remote-device-client.test.ts`; the package's suite is 631, was 623. No
+  change to the wire contract, and the loader's version stays 2. The package's version is
+  `0.1.1`.
+
 ### Added — the Sqowe remote kit, stage K5: the first publish
 
 `@sqowe/remote-protocol@0.1.0` is on npm, public:

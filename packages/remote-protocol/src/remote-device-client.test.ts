@@ -753,6 +753,261 @@ describe("the phone's client, against a hand-made host", () => {
     await waitUntil(() => host.received.length === 2, 'the notice');
     expect(host.received[1]).toEqual({ t: 'visibility', visible: false });
   });
+
+  it('grows the wait before a room whose session broke is greeted again', async () => {
+    // The host never answers an opening: every attempt ends at the opening's
+    // deadline, and the waits before the next one grow.
+    const { host } = await start(
+      {
+        handshakeTimeoutMs: 40,
+        roomRetryMs: 40,
+        roomRetryCapMs: 1_000,
+        random: () => 0,
+      },
+      { ignoreOpenings: 100 },
+    );
+    // The openings are timed where they are made, not where a poll sees them.
+    const times: number[] = [];
+    const fromClient = host.fromClient.bind(host);
+    host.fromClient = async (text: string): Promise<void> => {
+      const parsed = decodeRelayEnvelope(text);
+      if (
+        parsed.ok &&
+        parsed.envelope.op === 'frame' &&
+        isOpenHandshakeFrame(base64Decode(parsed.envelope.ct))
+      ) {
+        times.push(Date.now());
+      }
+      await fromClient(text);
+    };
+
+    await waitUntil(() => times.length === 4, 'four openings', 3_000);
+
+    // Each gap is the opening's deadline (40 ms) and the wait after it: 40,
+    // then 80, then 160. Only lower bounds — a timer is never early, and a
+    // busy machine only makes a gap longer.
+    const gap = (i: number): number => times[i]! - times[i - 1]!;
+    expect(gap(1)).toBeGreaterThanOrEqual(70);
+    expect(gap(2)).toBeGreaterThanOrEqual(110);
+    expect(gap(3)).toBeGreaterThanOrEqual(190);
+  });
+
+  it('does not greet a room again at once when it comes back after its host refused it', async () => {
+    const { host, rooms } = await start({
+      roomRetryMs: 120,
+      roomRetryCapMs: 1_000,
+      random: () => 0,
+    });
+    await answerGreeting(host);
+    await waitUntil(() => rooms()[0]?.state === 'ready', 'the room');
+    await host.send({
+      t: 'versionNotice',
+      code: 'update-extension',
+      message: 'This version of the app has no phone page to serve.',
+    });
+    await waitUntil(() => rooms()[0]?.state === 'failed', 'the refusal');
+
+    // The window's room leaves the relay's list and comes back at once.
+    host.handlers?.onMessage(encodeRelayEnvelope({ op: 'rooms', rooms: [] }));
+    host.handlers?.onMessage(encodeRelayEnvelope({ op: 'rooms', rooms: [ROOM] }));
+
+    // The room is not greeted again: it shows why it cannot be used, and
+    // waits out the refusal's own wait.
+    expect(host.openings).toBe(1);
+    expect(rooms()[0]?.state).toBe('failed');
+    expect(rooms()[0]?.problem?.code).toBe('update-extension');
+
+    await waitUntil(() => host.openings === 2, 'the room to be greeted again', 2_000);
+    expect(rooms()[0]?.state).toBe('connecting');
+  });
+
+  it('grows the wait when a connection that was listed rooms drops at once', async () => {
+    const waits: number[] = [];
+    const phone = await controlledClient((state) => {
+      if (state.kind === 'reconnecting') waits.push(state.retryInMs);
+    });
+
+    for (let round = 0; round < 3; round++) {
+      const index = phone.sockets.length - 1;
+      phone.sockets[index]?.onOpen();
+      phone.listRooms(index, [ROOM]);
+      phone.dropConnection(index);
+      const before = phone.sockets.length;
+      await waitUntil(() => phone.sockets.length > before, 'the next connection');
+    }
+
+    // Being listed rooms says nothing about whether the connection lasts:
+    // the waits are 10, then 20, then the cap — not 10 every time.
+    expect(waits).toEqual([10, 20, 20]);
+  });
+
+  it('starts the wait again from the beginning when a connection stayed up', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const waits: number[] = [];
+    const phone = await controlledClient((state) => {
+      if (state.kind === 'reconnecting') waits.push(state.retryInMs);
+    });
+
+    // A connection that opens, is listed rooms and drops at once.
+    phone.listRooms(0, [ROOM]);
+    phone.dropConnection(0);
+    await waitUntil(() => phone.sockets.length === 2, 'the second connection');
+
+    // A connection that stayed up for half a minute is not one that keeps
+    // dropping: its wait starts again from the first one.
+    phone.sockets[1]?.onOpen();
+    vi.setSystemTime(Date.now() + 31_000);
+    phone.dropConnection(1);
+    await waitUntil(() => phone.sockets.length === 3, 'the third connection');
+
+    expect(waits).toEqual([10, 10]);
+  });
+
+  it('does not greet a room on every flap while its retry is still under way', async () => {
+    const { host } = await start(
+      {
+        handshakeTimeoutMs: 400,
+        roomRetryMs: 100,
+        roomRetryCapMs: 2_000,
+        random: () => 0,
+      },
+      { ignoreOpenings: 100 },
+    );
+
+    // The first opening fails at its deadline, and the retry begins.
+    await waitUntil(() => host.openings === 2, 'the retry', 3_000);
+
+    // The room leaves the relay's list and comes back again and again while
+    // that retry is still under way — faster than a greeting takes.
+    for (let round = 0; round < 5; round++) {
+      host.handlers?.onMessage(encodeRelayEnvelope({ op: 'rooms', rooms: [] }));
+      host.handlers?.onMessage(encodeRelayEnvelope({ op: 'rooms', rooms: [ROOM] }));
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+
+    // One greeting per wait, not one per flap.
+    expect(host.openings).toBe(2);
+  });
+
+  it('keeps a failed room waiting when it leaves the relay list and comes back', async () => {
+    // The host never answers an opening: every attempt fails at its deadline.
+    const { host, rooms } = await start(
+      {
+        handshakeTimeoutMs: 40,
+        roomRetryMs: 200,
+        roomRetryCapMs: 2_000,
+        random: () => 0,
+      },
+      { ignoreOpenings: 100 },
+    );
+    const flap = (): void => {
+      host.handlers?.onMessage(encodeRelayEnvelope({ op: 'rooms', rooms: [] }));
+      host.handlers?.onMessage(encodeRelayEnvelope({ op: 'rooms', rooms: [ROOM] }));
+    };
+
+    await waitUntil(
+      () => rooms()[0]?.state === 'failed' && host.openings === 1,
+      'the first failure',
+    );
+    // The room comes back before its own wait has ended: it waits out what
+    // is left of it, rather than being greeted at once.
+    flap();
+    expect(host.openings).toBe(1);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(host.openings).toBe(1);
+
+    await waitUntil(() => host.openings === 2, 'the second opening', 3_000);
+    await waitUntil(
+      () => rooms()[0]?.state === 'failed' && host.openings === 2,
+      'the second failure',
+    );
+    // Its wait has doubled — and the room that comes back now keeps the
+    // growth: a new session is not a new room.
+    flap();
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(host.openings).toBe(2);
+
+    await waitUntil(() => host.openings === 3, 'the third opening', 3_000);
+  });
+
+  it("starts a room's waits again from the first one when it becomes ready", async () => {
+    const { host, rooms } = await start(
+      {
+        handshakeTimeoutMs: 40,
+        roomRetryMs: 200,
+        roomRetryCapMs: 2_000,
+        random: () => 0,
+      },
+      { ignoreOpenings: 1 },
+    );
+
+    // The first opening is not answered; the second is, and the room is ready.
+    await waitUntil(
+      () => rooms()[0]?.state === 'failed' && host.openings === 1,
+      'the first failure',
+    );
+    await waitUntil(() => host.openings === 2, 'the second opening', 3_000);
+    await answerGreeting(host);
+    await waitUntil(() => rooms()[0]?.state === 'ready', 'the room');
+
+    // A session that breaks after that waits the first wait again — not the
+    // one its earlier failure had grown to.
+    host.deliver(new Uint8Array(40));
+    await waitUntil(() => rooms()[0]?.state === 'failed', 'the break');
+    host.handlers?.onMessage(encodeRelayEnvelope({ op: 'rooms', rooms: [] }));
+    host.handlers?.onMessage(encodeRelayEnvelope({ op: 'rooms', rooms: [ROOM] }));
+    const before = host.openings;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(host.openings).toBe(before);
+    await waitUntil(() => host.openings === before + 1, 'the greeting again', 500);
+  });
+
+  it("starts a room's waits again from the first one when its memory ran out", async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const { client, host, rooms } = await start({
+      roomRetryMs: 200,
+      roomRetryCapMs: 2_000,
+      random: () => 0,
+    });
+    /** The host refuses the greeting, as it does when it has no phone page. */
+    const refuse = async (): Promise<void> => {
+      host.received = [];
+      await waitUntil(
+        () => host.received.some((message) => message['t'] === 'hello'),
+        'the greeting',
+      );
+      await host.send({
+        t: 'versionNotice',
+        code: 'update-extension',
+        message: 'This version of the app has no phone page to serve.',
+      });
+      await waitUntil(() => rooms()[0]?.state === 'failed', 'the refusal');
+    };
+    /** The page leaves the room and comes back to it: its session starts over. */
+    const restart = (): void => {
+      client.openRoom(ROOM);
+      client.openRoom(undefined);
+    };
+
+    await refuse();
+    restart();
+    await refuse();
+    // The room's waits have grown: 200, then 400.
+
+    // Ten minutes pass with no rooms envelope, so the memory has run out.
+    vi.setSystemTime(Date.now() + 11 * 60_000);
+    restart();
+    await refuse();
+
+    // The next refusal is the first of a new cycle: the room that comes back
+    // waits the first wait, not the fourth.
+    host.handlers?.onMessage(encodeRelayEnvelope({ op: 'rooms', rooms: [] }));
+    host.handlers?.onMessage(encodeRelayEnvelope({ op: 'rooms', rooms: [ROOM] }));
+    const before = host.openings;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(host.openings).toBe(before);
+    await waitUntil(() => host.openings === before + 1, 'the greeting again', 500);
+  });
 });
 
 /** An AES key from raw bytes — a key that is not the session's. */

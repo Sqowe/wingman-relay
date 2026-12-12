@@ -7,7 +7,7 @@ speak, the host side a host app runs on the computer, and the test tools. See
 envelope's own rules (backward compatibility, strict parsing, the limits) live in
 [AI_CORE.md](AI_CORE.md) and are not repeated here.
 
-## Three entries, and what each may import
+## Four entries, and what each may import
 
 | Entry | Source | Runs in | May import |
 | --- | --- | --- | --- |

@@ -184,8 +184,15 @@ export interface DeviceClientOptions {
   handshakeTimeoutMs?: number;
   /** How long a greeting may take, the UI included. */
   greetingTimeoutMs?: number;
-  /** The wait before a room whose session broke is greeted again. */
+  /**
+   * The first wait before a room whose session broke is greeted again.
+   *
+   * Every later wait doubles, up to {@link roomRetryCapMs}, so that a window
+   * that cannot be greeted is not greeted in a loop.
+   */
   roomRetryMs?: number;
+  /** The longest wait before such a room is greeted again. */
+  roomRetryCapMs?: number;
   random?: () => number;
   log?: (line: string) => void;
 }
@@ -238,9 +245,34 @@ const DEFAULT_OFFLINE_CAP_MS = 60_000;
 const DEFAULT_HANDSHAKE_TIMEOUT_MS = 15_000;
 const DEFAULT_GREETING_TIMEOUT_MS = 45_000;
 const DEFAULT_ROOM_RETRY_MS = 5_000;
+const DEFAULT_ROOM_RETRY_CAP_MS = 60_000;
+
+/**
+ * How long a connection must have been up for its drop to count as a new
+ * one — the wait before the next attempt starts again from the beginning.
+ *
+ * A connection that opens, is listed its rooms and drops at once is not one
+ * that works: without this it would be retried at the first wait for ever.
+ */
+const CONNECTION_STABLE_MS = 30_000;
+
+/** How long a room's wait is remembered, so that a room that comes back in the relay's list is not greeted in a loop. */
+const ROOM_WAIT_MEMORY_MS = 10 * 60_000;
 
 /** How many earlier openings of a room a late answer is recognised for. */
 const MAX_OLDER_NONCES = 4;
+
+/** How long a room must wait before it is greeted again, and why. */
+interface RoomWait {
+  /** How many times in a row, the room never having become ready between them. */
+  attempts: number;
+  /** Epoch milliseconds — the earliest moment the room is greeted again. */
+  nextAt: number;
+  /** Epoch milliseconds — when the memory itself is let go. */
+  expiresAt: number;
+  /** What the page is shown while the room waits — absent while it only waits to greet. */
+  problem?: RoomProblem;
+}
 
 // ─── The client ──────────────────────────────────────────────────────────────
 
@@ -255,9 +287,20 @@ export class DeviceClient {
   /** Each connection has a number; a handler of an older one does nothing. */
   private _connection = 0;
   private _attempt = 0;
+  /** When the current connection opened — how long it has been up. */
+  private _openedAt = 0;
   private _retryTimer: ReturnType<typeof setTimeout> | undefined;
   private _state: DeviceClientState = { kind: 'stopped' };
   private readonly _rooms = new Map<string, RoomSession>();
+  /**
+   * How long each room must wait before it is greeted again.
+   *
+   * Kept here, and not on the session: a room that leaves the relay's list
+   * and comes back is a new session, and the growth of its waits has to
+   * survive that — otherwise a window that opens and closes its room would
+   * have the phone greet it at the first wait, as fast as it flaps.
+   */
+  private readonly _roomWaits = new Map<string, RoomWait>();
   /** The order the relay listed the rooms in. */
   private _roomOrder: string[] = [];
   /** The greetings wait for each other: the end of the last one. */
@@ -413,6 +456,70 @@ export class DeviceClient {
     this._options.events?.onRooms?.(this.rooms());
   }
 
+  /**
+   * @internal A room's session is ready: its host answers, and the
+   * connection carries it. The wait before the next attempt starts again
+   * from the beginning, and the room's own waits are forgotten.
+   */
+  public sessionReady(room: string): void {
+    this._attempt = 0;
+    this._roomWaits.delete(room);
+  }
+
+  /**
+   * @internal A room's session is greeting its host.
+   *
+   * The room's **next** greeting is reserved here, so that a room which
+   * leaves the relay's list and comes back while this one is still under way
+   * waits instead of being greeted at once — a window that opens and closes
+   * its room faster than a greeting takes would otherwise have the phone
+   * greet it on every flap. The count of failures is kept as it is.
+   */
+  public greetingStarted(room: string): void {
+    const now = Date.now();
+    const previous = this._roomWaits.get(room);
+    const kept = previous && previous.expiresAt > now ? previous : undefined;
+    const wait = phoneBackoffMs(
+      kept?.attempts ?? 0,
+      this._options.roomRetryMs ?? DEFAULT_ROOM_RETRY_MS,
+      this._options.roomRetryCapMs ?? DEFAULT_ROOM_RETRY_CAP_MS,
+      this._options.random ?? Math.random,
+    );
+    this._roomWaits.set(room, {
+      attempts: kept?.attempts ?? 0,
+      nextAt: now + wait,
+      expiresAt: now + ROOM_WAIT_MEMORY_MS,
+      ...(kept?.problem !== undefined ? { problem: kept.problem } : {}),
+    });
+  }
+
+  /**
+   * @internal A room's session failed — it broke, or its host refused it.
+   *
+   * The room's wait before it is greeted again is kept here, so that it
+   * outlives the session: a room that comes back in the relay's list waits
+   * out what is left of it, and its waits keep growing. A memory that ran
+   * out starts again from the first wait. Returns the wait, in milliseconds.
+   */
+  public roomFailed(room: string, problem: RoomProblem): number {
+    const now = Date.now();
+    const previous = this._roomWaits.get(room);
+    const attempts = previous && previous.expiresAt > now ? previous.attempts + 1 : 1;
+    const wait = phoneBackoffMs(
+      attempts - 1,
+      this._options.roomRetryMs ?? DEFAULT_ROOM_RETRY_MS,
+      this._options.roomRetryCapMs ?? DEFAULT_ROOM_RETRY_CAP_MS,
+      this._options.random ?? Math.random,
+    );
+    this._roomWaits.set(room, {
+      attempts,
+      nextAt: now + wait,
+      expiresAt: now + ROOM_WAIT_MEMORY_MS,
+      problem,
+    });
+    return wait;
+  }
+
   /** @internal The host said this phone is revoked. */
   public revoked(): void {
     this._unpair('revoked');
@@ -441,6 +548,7 @@ export class DeviceClient {
       this._socket = this._options.connect(url, {
         onOpen: () => {
           if (connection !== this._connection) return;
+          this._openedAt = Date.now();
           this._setState({ kind: 'online' });
         },
         onMessage: (text) => {
@@ -465,9 +573,10 @@ export class DeviceClient {
     const envelope = parsed.envelope;
     switch (envelope.op) {
       case 'rooms':
-        // A connection that has its rooms works: the next drop starts the
-        // wait from the beginning.
-        this._attempt = 0;
+        // Being listed rooms says nothing about whether the connection
+        // lasts: the wait before the next attempt is only started again from
+        // the beginning by a session that becomes ready, or by a connection
+        // that stayed up (`_onClose`).
         this._setRooms(connection, envelope.rooms);
         return;
       case 'frame': {
@@ -485,6 +594,10 @@ export class DeviceClient {
   }
 
   private _setRooms(connection: number, rooms: readonly string[]): void {
+    const now = Date.now();
+    for (const [room, memory] of this._roomWaits) {
+      if (memory.expiresAt <= now) this._roomWaits.delete(room);
+    }
     const listed = new Set(rooms);
     for (const [room, session] of this._rooms) {
       if (listed.has(room)) continue;
@@ -497,7 +610,12 @@ export class DeviceClient {
       if (this._rooms.has(room)) continue;
       const session = new RoomSession(this, connection, room);
       this._rooms.set(room, session);
-      session.start();
+      // A room that failed, or that is under way, is not greeted again the
+      // moment it comes back: it waits out what is left of its wait.
+      const memory = this._roomWaits.get(room);
+      const wait = memory ? memory.nextAt - now : 0;
+      if (memory && wait > 0) session.startAfter(wait, memory.problem);
+      else session.start();
     }
     this._roomOrder = rooms.slice();
     this.roomsChanged();
@@ -512,6 +630,12 @@ export class DeviceClient {
     this._socket = undefined;
     this._closeRooms();
     if (!current()) return;
+    // A connection that stayed up is not one that keeps dropping: the wait
+    // before the next attempt starts again from the beginning.
+    if (this._openedAt > 0 && Date.now() - this._openedAt >= CONNECTION_STABLE_MS) {
+      this._attempt = 0;
+    }
+    this._openedAt = 0;
     if (code === RELAY_CLOSE_NOT_PAIRED) {
       this._unpair('not-paired');
       return;
@@ -552,6 +676,8 @@ export class DeviceClient {
   /** Close the connection and every session on it. */
   private _teardown(): void {
     this._connection += 1;
+    this._openedAt = 0;
+    this._roomWaits.clear();
     if (this._retryTimer !== undefined) clearTimeout(this._retryTimer);
     this._retryTimer = undefined;
     const socket = this._socket;
@@ -675,6 +801,8 @@ class RoomSession {
   /** Open the session: the handshake, in the clear. */
   public start(): void {
     if (this._phase === 'closed') return;
+    // The room's next greeting is reserved before this one goes out.
+    this._client.greetingStarted(this.room);
     // A greeting under way belongs to the session that is being replaced:
     // its turn is given back, and its timer stopped.
     this._endTurn();
@@ -731,8 +859,38 @@ class RoomSession {
   }
 
   /**
+   * Wait, then start the session — a room that failed, or that is under way,
+   * is not greeted again the moment it comes back in the relay's list.
+   *
+   * The room shows why it cannot be used while it waits, when there is a
+   * reason to show; else it is simply opening. It is greeted again when the
+   * wait ends, unless the room is gone by then.
+   */
+  public startAfter(ms: number, problem?: RoomProblem): void {
+    if (this._phase === 'closed') return;
+    this._generation += 1;
+    this._phase = problem ? 'failed' : 'handshake';
+    this._problem = problem;
+    this._key = undefined;
+    this._waitingQuestions = undefined;
+    this._clearDeadline();
+    this._endTurn();
+    for (const waiting of this._waiting.splice(0)) waiting.done(false);
+    if (this._retryTimer !== undefined) clearTimeout(this._retryTimer);
+    this._retryTimer = setTimeout(() => {
+      this._retryTimer = undefined;
+      if (this._phase !== 'failed' && this._phase !== 'handshake') return;
+      this.start();
+      this._client.roomsChanged();
+    }, ms);
+  }
+
+  /**
    * Start the session over: the page has left the room, and the host is to
    * stop sending it. What the UI asked to send to it is not sent.
+   *
+   * The page asked for this, so a room that is waiting out a failure
+   * ({@link startAfter}) is greeted at once.
    */
   public restart(): void {
     if (this._phase === 'closed') return;
@@ -1050,6 +1208,7 @@ class RoomSession {
 
   private _ready(): void {
     this._phase = 'ready';
+    this._client.sessionReady(this.room);
     this._clearDeadline();
     this._endTurn();
     // The open room is asked for on every new session: for the host, a new
@@ -1152,8 +1311,13 @@ class RoomSession {
     if (this._retryTimer !== undefined) clearTimeout(this._retryTimer);
     this._retryTimer = undefined;
     this._client.roomsChanged();
+    // The room's waits grow, and are cut short by the jitter, so that a
+    // window that cannot be greeted is not greeted in a loop — in this
+    // session and in the next one alike. A host that refused the room for
+    // good is not greeted again by this session at all; what it is told
+    // still counts when the room comes back.
+    const wait = this._client.roomFailed(this.room, problem);
     if (!options.retry) return;
-    const wait = this._client.options.roomRetryMs ?? DEFAULT_ROOM_RETRY_MS;
     this._retryTimer = setTimeout(() => {
       this._retryTimer = undefined;
       if (this._phase !== 'failed') return;
