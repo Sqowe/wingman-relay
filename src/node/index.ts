@@ -16,6 +16,7 @@
  */
 
 import { RelayServer } from './server.js';
+import { RELAY_VERSION } from '../core/version.js';
 
 async function main(): Promise<void> {
   const token = process.env['RELAY_TOKEN'];
@@ -38,7 +39,7 @@ async function main(): Promise<void> {
     onLog: (message) => console.log(`[relay] ${message}`),
   });
 
-  console.log(`wingman-relay listening on ${host}:${relay.port}`);
+  console.log(`wingman-relay ${RELAY_VERSION} listening on ${host}:${relay.port}`);
   console.log(`  app:       point your Sqowe app at https://<your-address>`);
   console.log(`             (Sqowe Wingman: the "sqoweWingman.remote.relayUrl" setting)`);
   console.log(`  phone:     open https://<your-address>/pair#… on the device that will pair`);

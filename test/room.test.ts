@@ -12,14 +12,17 @@ import {
   MachineRoomCore,
   PAGE_FRAME_POLICY,
   serveStatic,
+  serveVersion,
   type AssetFetcher,
   type RoomContext,
 } from '../src/cf/room.js';
 import type { SessionSocket, SessionStorage } from '../src/cf/session.js';
+import { LOADER_VERSION_UNKNOWN, RELAY_VERSION } from '../src/core/version.js';
 import {
   RELAY_CLOSE_MACHINE_OFFLINE,
   RELAY_CLOSE_NOT_PAIRED,
   RELAY_CLOSE_UNKNOWN_PAIRING,
+  RELAY_REVISION,
   decodeRelayEnvelope,
   type RelayEnvelope,
 } from '@sqowe/remote-protocol/envelope';
@@ -601,5 +604,52 @@ describe('the phone page', () => {
     expect(response.status).toBe(500);
     expect(await response.text()).toContain('ASSETS');
     expect(response.headers.get('content-security-policy')).toBe(PAGE_FRAME_POLICY);
+  });
+});
+
+describe('the version', () => {
+  const record = 'loader 7\ninstalled 2026-12-12\nfiles index.html, loader.js\n';
+
+  it('asks the assets for the loader record, and reports what it says', async () => {
+    const assets = new FakeAssets(() => new Response(record, { status: 200 }));
+    const response = await serveVersion(new Request('https://relay.example/version'), assets);
+    // The record is the file `VERSION` in the loader directory — `/version`
+    // is a path of the relay's own, and the two do not collide.
+    expect(assets.asked).toEqual(['/VERSION']);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('application/json');
+    expect(await response.json()).toEqual({
+      relay: RELAY_VERSION,
+      loader: '7',
+      revision: RELAY_REVISION,
+    });
+  });
+
+  it('forbids other sites to frame the answer', async () => {
+    const assets = new FakeAssets(() => new Response(record, { status: 200 }));
+    const response = await serveVersion(new Request('https://relay.example/version'), assets);
+    expect(response.headers.get('content-security-policy')).toBe(PAGE_FRAME_POLICY);
+  });
+
+  it('says the loader is unknown when the assets hold no record', async () => {
+    const assets = new FakeAssets(() => new Response('missing', { status: 404 }));
+    const response = await serveVersion(new Request('https://relay.example/version'), assets);
+    expect(response.status).toBe(200);
+    expect(((await response.json()) as { loader: string }).loader).toBe(LOADER_VERSION_UNKNOWN);
+  });
+
+  it('says the loader is unknown when the assets cannot be asked', async () => {
+    const assets = new FakeAssets(() => {
+      throw new Error('the assets are not there');
+    });
+    const response = await serveVersion(new Request('https://relay.example/version'), assets);
+    expect(response.status).toBe(200);
+    expect(((await response.json()) as { loader: string }).loader).toBe(LOADER_VERSION_UNKNOWN);
+  });
+
+  it('answers even when the static assets binding is missing', async () => {
+    const response = await serveVersion(new Request('https://relay.example/version'), undefined);
+    expect(response.status).toBe(200);
+    expect(((await response.json()) as { loader: string }).loader).toBe(LOADER_VERSION_UNKNOWN);
   });
 });

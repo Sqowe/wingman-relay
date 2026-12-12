@@ -273,12 +273,19 @@ The relay is not a website, but it answers a few things over plain HTTP:
 | `/pair` | The phone's page — the loader. This is the URL the QR code points at. |
 | `/` | The same page. |
 | `/healthz` | `ok`, for a container health check (Node target). |
+| `/version` | JSON: `{"relay": "<semver>", "loader": "<loader version>", "revision": <number>}` — what this relay is. Both targets answer it, and answer it before the loader's files. |
 | `/<file>` | Any other file in the relay's `loader/` directory — the loader script, the manifest, the service worker, the icons. |
 
 Everything else is a 404. A path that would escape `loader/` is refused, and
 the loader copy command keeps nothing in that directory but the loader's own
 files, its `VERSION` record and the repository's `README.md` — every file
-there is a public URL.
+there is a public URL. The loader's own record is therefore reachable at
+`/VERSION`; `/version` is a path of the relay's own, matched exactly, and
+the two do not collide.
+
+`/version` says `loader: "unknown"` when the relay cannot read that record.
+It is for whoever operates the relay — an app never reads it, and nothing in
+the wire contract depends on it (see Versioning).
 
 Every response on these paths carries
 `Content-Security-Policy: frame-ancestors 'none'`: no other site may show the
@@ -354,6 +361,14 @@ The phone's UI cannot lag: the host app delivers it through the encrypted
 channel, so the phone always runs the UI of the installed app. The
 loader the relay serves is the part that can be old, and it is versioned the
 same way.
+
+The relay also has a **version of its own** (`RELAY_VERSION` in
+`src/core/version.ts`, kept in step with `package.json`), which it reports at
+`/version`. That version is deliberately **not on the wire**: an app decides
+what it may expect from the path and the revision, never from the relay's
+number, so a relay that reports a version means only "this is which build is
+running". What a raise of that version means is written down in
+`ARCHITECTURE.md` §7.
 
 ## Where the envelope lives
 

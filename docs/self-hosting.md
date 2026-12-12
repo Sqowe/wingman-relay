@@ -205,11 +205,36 @@ docker compose logs -f relay
 If the phone cannot connect, the app's own output channel (in Sqowe Wingman:
 **Wingman: Show Log**, or the "Sqowe Wingman" output panel) has the reason.
 
+### Which relay is running?
+
+Ask it. Both targets answer `/version` with the same JSON:
+
+```bash
+curl https://<your-address>/version
+```
+
+```json
+{ "relay": "0.2.0", "loader": "3", "revision": 1 }
+```
+
+- **`relay`** — the relay's own version, in semver. It says which build is
+  running; it is not what an app checks (the app checks the envelope path and
+  the revision). A major raise means something broke for the peers, a minor
+  one means something was added, a patch one that nothing in the contract
+  changed.
+- **`loader`** — the loader this relay serves, the same number `loader/VERSION`
+  records. `"unknown"` means the relay cannot read that record.
+- **`revision`** — what the wire speaks, the number the relay sends in
+  `welcome`; `docs/protocol.md` lists what each revision added.
+
+`/VERSION` (uppercase) is a different thing: it is the loader's own record
+file, served like every other file of the loader directory.
+
 ## Troubleshooting
 
 | Symptom | Likely cause |
 |---|---|
-| The phone shows "update your relay" | The relay is older than the app needs. Update the relay — the envelope version is in the path. |
+| The phone shows "update your relay" | The relay is older than the app needs. Check `curl https://<your-address>/version` — `loader` says which loader is served — and update the relay; the envelope version is in the path. |
 | The phone connects but sees no transcript | The host is not online, or the phone attached to a different room. Check the room list on the phone. |
 | The phone cannot be paired | The pairing request timed out (5 minutes), or the pairing secret was already used. Pair again. |
 | Push notifications do not arrive | iOS: the page must be a Home Screen web app, and permission needs a tap. Android: the page must be open once to subscribe. |

@@ -6,6 +6,42 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.2.0] — 2026-12-12
+
+### Added — the relay has a version of its own, and says so at `/version`
+
+Until now the relay had no version to speak of: `package.json` said `0.1.0` and nothing read it,
+this changelog had never held a released section, and a running relay could not be told apart from
+another one — on Cloudflare only the platform's own opaque version ids existed, none of them tied to
+a build. The relay is the piece of the system that lags behind, so "which relay is this?" gets
+asked from the outside, and it now has an answer.
+
+- **`RELAY_VERSION`** (`src/core/version.ts`) — the relay's own semver. It lives in the
+  platform-neutral core because both targets answer with the same words; a test keeps it in step
+  with the repository's `package.json`, so there is one number to raise and no second place to
+  forget.
+- **`GET /version`** on both targets — `{"relay", "loader", "revision"}`: which relay this is,
+  which loader it serves, and what the wire speaks. The loader's version is read out of the record
+  `npm run copy:loader` writes — from the directory on Node, from the static assets on Cloudflare —
+  and a record that is missing or cannot be read says `"unknown"` rather than something half
+  understood. The Node target also prints its version when it starts.
+- **The loader's own record stays where it was.** `/version` is matched exactly and answered before
+  the loader's files, so `/VERSION` still serves that record; every response, this one included,
+  forbids other sites to frame it.
+- **What a raise means** is written down in `ARCHITECTURE.md` §7: major — a breaking change (the
+  envelope's path, or behaviour the peers rely on); minor — a new revision or op, a newer loader, a
+  new HTTP path; patch — a fix that changes no contract. The relay's version is independent of the
+  version of `@sqowe/remote-protocol` and of the wire revision, and it is **not on the wire**: an app
+  decides what it may expect from the path and the revision, never from the relay's number.
+- The version is **`0.2.0`** — the new HTTP path makes this a minor raise under the policy it
+  introduces. Deploying is unchanged: `npx wrangler deploy` on Cloudflare, `docker compose up -d
+  --build` with Docker.
+- Nineteen tests: `test/version.test.ts` is new — the number, the record it reads and the report it
+  builds; the Node target answers `/version`, reports the loader out of the record, says
+  `"unknown"` without one and still serves `/VERSION`; the Durable Object's core asks the assets for
+  the record and survives a missing binding, a missing record and assets that fail; and the Worker in
+  workerd answers `/version` from real assets. The relay's suite is 257 tests, was 238.
+
 ### Added — the computer tells the phone that it closed the session
 
 A session the computer closed was not told to the phone: its connection to the relay stayed, its

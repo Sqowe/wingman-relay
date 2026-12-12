@@ -42,6 +42,12 @@ import {
   RELAY_PAIR_PATH,
 } from '@sqowe/remote-protocol/envelope';
 import { deviceRefusal, pairRefusal } from '../core/router.js';
+import {
+  LOADER_VERSION_FILE,
+  LOADER_VERSION_UNKNOWN,
+  parseLoaderVersion,
+  versionReport,
+} from '../core/version.js';
 import { MachineSession, type SessionSocket, type SessionStorage } from './session.js';
 
 /**
@@ -133,6 +139,43 @@ function forbidFraming(response: Response): Response {
     status: response.status,
     statusText: response.statusText,
     headers,
+  });
+}
+
+/**
+ * Say which relay this is, and which loader it serves.
+ *
+ * The loader's version is read from the assets — the record `npm run
+ * copy:loader` writes into the loader directory is one of its files — so a
+ * relay that serves a loader it cannot name says `'unknown'` rather than
+ * guess. The Node target reads the same record from disk
+ * (`src/node/server.ts`) and answers the same JSON.
+ *
+ * Like everything else the relay serves over plain HTTP, the answer forbids
+ * other sites to frame it. It lives here rather than in the Worker so that it
+ * can be tested without the Workers runtime.
+ */
+export async function serveVersion(
+  request: Request,
+  assets: AssetFetcher | undefined,
+): Promise<Response> {
+  let loader = LOADER_VERSION_UNKNOWN;
+  if (assets) {
+    try {
+      const record = new URL(request.url);
+      record.pathname = `/${LOADER_VERSION_FILE}`;
+      const answer = await assets.fetch(new Request(record));
+      if (answer.ok) loader = parseLoaderVersion(await answer.text());
+    } catch {
+      // The record could not be read — that is what `'unknown'` is for.
+    }
+  }
+  return new Response(JSON.stringify(versionReport(loader)), {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/json',
+      'Content-Security-Policy': PAGE_FRAME_POLICY,
+    },
   });
 }
 

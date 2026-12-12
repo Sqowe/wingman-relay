@@ -17,7 +17,7 @@ nothing about what it carries.
 > self-hosting guide are built, and `loader/` holds the phone's loader, built here from
 > `packages/loader`. Sqowe Wingman's side of the connection is built too but not released, Sqowe
 > Pilot's is designed but not built, and the owner has it working on an Android phone and an iPad.
-> One behaviour suite runs against both targets and against the mock relay (238 tests in all); the
+> One behaviour suite runs against both targets and against the mock relay (257 tests in all); the
 > protocol package in `packages/remote-protocol` — the protocol, the host side and the test tools
 > — has its own 643; the loader package in `packages/loader` has its own 139.
 
@@ -234,6 +234,30 @@ pairing sessions — and the reason is in [AI_CF_TARGET.md](AI_CF_TARGET.md).
   limits and may be replaced.
 - **🔮 Planned** — a published Docker image and a "Deploy to Cloudflare" button. Today the image
   is built from the repository with `docker compose`, and the Worker is deployed with Wrangler.
+
+### The relay's own version
+
+The relay carries a version of its own, in semver, and both targets report it at `/version`
+(`{"relay", "loader", "revision"}`). It is `RELAY_VERSION` in `src/core/version.ts`, and a test
+keeps it in step with the repository's `package.json`, so there is one number to raise and no
+second place to forget.
+
+It is **independent of everything else that is versioned here**: not the version of
+`@sqowe/remote-protocol` (a library, published on its own schedule), not the wire revision the
+relay sends in `welcome`, and not the loader's version — the relay is a deployment, and its number
+says which build is running. It is not on the wire either: an app decides what it may expect from
+the path and the revision, never from the relay's number.
+
+What a raise means:
+
+| Raise | When |
+|---|---|
+| **major** | A breaking change: the envelope's path changes (`/ws/v1` → `/ws/v2`), or behaviour the relay's peers rely on is removed or changed. |
+| **minor** | Something a peer or an operator may notice: a new wire revision or op, a newer loader served, a new HTTP path. |
+| **patch** | A fix that changes no contract — the wire, the HTTP paths and the loader stay what they were. |
+
+The envelope's own rules stay where they are (`docs/protocol.md` § Versioning, `AI_CORE.md`); this
+table is only about the relay's number.
 
 ## 8. AI Coding Rules and Behavioral Contracts
 

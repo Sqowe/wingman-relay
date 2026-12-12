@@ -25,12 +25,16 @@ import { Miniflare } from 'miniflare';
 import { WebSocket } from 'ws';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { RELAY_VERSION } from '../src/core/version.js';
+import { RELAY_REVISION } from '@sqowe/remote-protocol/envelope';
 
 const TOKEN = 'relay-token-for-tests';
 const MACHINE = 'machine-1';
 const DEVICE = 'device-1';
 const BASE = 'https://relay.example';
 const PAGE = '<!doctype html><p>the phone page</p>';
+/** The loader's record, as these assets hold it — a fixture, not the repository's. */
+const LOADER_RECORD = 'loader 7\ninstalled 2026-12-12\nfiles index.html, loader.js\n';
 
 let mf: Miniflare | undefined;
 let workdir = '';
@@ -64,6 +68,7 @@ beforeAll(async () => {
   fs.mkdirSync(assetsDir, { recursive: true });
   fs.writeFileSync(path.join(assetsDir, 'index.html'), PAGE);
   fs.writeFileSync(path.join(assetsDir, 'loader.js'), 'void 0;\n');
+  fs.writeFileSync(path.join(assetsDir, 'VERSION'), LOADER_RECORD);
 
   mf = new Miniflare({
     modules: true,
@@ -171,8 +176,25 @@ describe('the Worker in workerd', () => {
     expect(await response.text()).toBe(PAGE);
   });
 
+  it('says which relay it is at /version, and which loader it serves', async () => {
+    const response = await mf!.dispatchFetch(`${BASE}/version`, { redirect: 'manual' });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toContain('application/json');
+    expect(await response.json()).toEqual({
+      relay: RELAY_VERSION,
+      loader: '7',
+      revision: RELAY_REVISION,
+    });
+  });
+
+  it('still serves the loader record at /VERSION', async () => {
+    const response = await mf!.dispatchFetch(`${BASE}/VERSION`, { redirect: 'manual' });
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe(LOADER_RECORD);
+  });
+
   it('forbids other sites to frame the page and its files', async () => {
-    for (const requested of ['/', '/pair', '/loader.js', '/nope']) {
+    for (const requested of ['/', '/pair', '/loader.js', '/version', '/nope']) {
       const response = await mf!.dispatchFetch(`${BASE}${requested}`, { redirect: 'manual' });
       expect(response.headers.get('content-security-policy'), requested).toBe(
         "frame-ancestors 'none'",

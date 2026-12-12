@@ -48,6 +48,13 @@ import {
   type RelayPeer,
   type Refusal,
 } from '../core/router.js';
+import {
+  LOADER_VERSION_FILE,
+  LOADER_VERSION_UNKNOWN,
+  RELAY_VERSION_PATH,
+  parseLoaderVersion,
+  versionReport,
+} from '../core/version.js';
 
 /**
  * The default keep-alive interval, in milliseconds.
@@ -304,14 +311,14 @@ export class RelayServer {
   // ─── Ordinary HTTP ─────────────────────────────────────────────────────────
 
   /**
-   * The phone's page, the health check, and nothing else.
+   * The phone's page, the health check, the version, and nothing else.
    *
-   * The relay is not a website: it serves the loader's files and answers a
-   * health probe, and every other path is a 404.
+   * The relay is not a website: it serves the loader's files, answers a
+   * health probe and says which relay it is, and every other path is a 404.
    *
-   * Every response here — the page, its files, the health check, a refusal —
-   * forbids other sites to frame it ({@link PAGE_FRAME_POLICY}). A WebSocket
-   * upgrade does not come through here.
+   * Every response here — the page, its files, the health check, the version,
+   * a refusal — forbids other sites to frame it ({@link PAGE_FRAME_POLICY}).
+   * A WebSocket upgrade does not come through here.
    */
   private _onRequest(req: http.IncomingMessage, res: http.ServerResponse): void {
     const url = new URL(req.url ?? '/', 'http://localhost');
@@ -324,12 +331,38 @@ export class RelayServer {
       return;
     }
 
+    // Answered before the loader's files, and matched exactly: the loader's
+    // own record is the file `VERSION` in the loader directory, and it stays
+    // reachable at `/VERSION`.
+    if (url.pathname === RELAY_VERSION_PATH) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(versionReport(this._loaderVersion())));
+      return;
+    }
+
     if (url.pathname === '/pair' || url.pathname === '/') {
       this._serveLoaderFile(res, LOADER_PAGE);
       return;
     }
 
     this._serveLoaderFile(res, url.pathname.slice(1));
+  }
+
+  /**
+   * The version of the loader this relay serves.
+   *
+   * Read from the record `npm run copy:loader` writes into the loader
+   * directory, per request: the record is the only place that says what is
+   * installed, and a relay that serves a loader it cannot name says
+   * `'unknown'` rather than guess.
+   */
+  private _loaderVersion(): string {
+    try {
+      const record = fs.readFileSync(path.join(this._loaderDir, LOADER_VERSION_FILE), 'utf8');
+      return parseLoaderVersion(record);
+    } catch {
+      return LOADER_VERSION_UNKNOWN;
+    }
   }
 
   /**

@@ -35,6 +35,12 @@ routing rules live in [AI_CORE.md](AI_CORE.md), the Node adapter in
   - Every response gets `Content-Security-Policy: frame-ancestors 'none'` (`PAGE_FRAME_POLICY`).
     A response from the assets has headers that cannot be changed, so it is copied — status,
     other headers and body kept.
+- `serveVersion` (`room.ts`) answers `/version` — the same JSON the Node target answers, built by
+  `src/core/version.ts`. It reads the loader's version from the assets (`/VERSION`, the record
+  `npm run copy:loader` writes), so a relay that cannot read that record says `"unknown"`. The
+  Worker routes it **before** the assets and matches the path exactly, so the loader's own record
+  stays reachable at `/VERSION`. One call costs one extra asset request; it is an operator's
+  check, not a hot path.
 - A phone that may not connect is refused through `RoomContext.refuseWebSocket(code, reason)`: a
   `WebSocketPair` whose server half is `accept()`ed on its own — **not** `ctx.acceptWebSocket()`,
   so it never joins the object's hibernation set — closed at once, and answered with `101` and the

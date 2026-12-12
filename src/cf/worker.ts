@@ -64,7 +64,14 @@
  */
 
 import { DurableObject } from 'cloudflare:workers';
-import { MachineRoomCore, serveStatic, type RoomContext, type RoomEnv } from './room.js';
+import {
+  MachineRoomCore,
+  serveStatic,
+  serveVersion,
+  type RoomContext,
+  type RoomEnv,
+} from './room.js';
+import { RELAY_VERSION_PATH } from '../core/version.js';
 import type { SessionSocket } from './session.js';
 
 /**
@@ -167,9 +174,9 @@ export class MachineRoom extends DurableObject<Env> {
 /**
  * The Worker.
  *
- * It does three things: it serves the loader's static files, it checks that
- * an upgrade is really an upgrade, and it routes each upgrade to the
- * Durable Object that owns the machine.
+ * It does four things: it serves the loader's static files, it says which
+ * relay this is, it checks that an upgrade is really an upgrade, and it
+ * routes each upgrade to the Durable Object that owns the machine.
  */
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
@@ -194,6 +201,14 @@ export default {
       const id = namespace.idFromName(machine);
       const stub = namespace.get(id);
       return stub.fetch(request);
+    }
+
+    // Which relay this is, and which loader it serves. Answered here, before
+    // the assets: the Worker runs ahead of them (`run_worker_first = true`),
+    // and the path is matched exactly, so the loader's own record stays at
+    // `/VERSION`.
+    if (url.pathname === RELAY_VERSION_PATH) {
+      return serveVersion(request, env.ASSETS);
     }
 
     // The phone's page, the manifest, the service worker and the icons — with

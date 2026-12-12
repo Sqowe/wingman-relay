@@ -15,11 +15,13 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { PAGE_FRAME_POLICY, RelayServer } from '../src/node/server.js';
+import { LOADER_VERSION_UNKNOWN, RELAY_VERSION } from '../src/core/version.js';
 import {
   RELAY_CLOSE_MACHINE_OFFLINE,
   RELAY_MAX_CT_CHARS,
   RELAY_MAX_FRAME_BYTES,
   RELAY_MAX_MESSAGE_BYTES,
+  RELAY_REVISION,
 } from '@sqowe/remote-protocol/envelope';
 
 const TOKEN = 'relay-token-for-tests';
@@ -168,6 +170,16 @@ describe('the HTTP surface', () => {
     expect(response.status).toBe(404);
   });
 
+  it('says which relay it is at /version', async () => {
+    const { base } = await start();
+    const response = await fetch(`${base}/version`);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toContain('application/json');
+    const report = (await response.json()) as { relay: string; revision: number };
+    expect(report.relay).toBe(RELAY_VERSION);
+    expect(report.revision).toBe(RELAY_REVISION);
+  });
+
   describe('with a loader of its own', () => {
     const made: string[] = [];
 
@@ -196,7 +208,7 @@ describe('the HTTP surface', () => {
       const { base } = await start({
         loaderDir: loaderWith({ 'index.html': '<!doctype html>', 'loader.js': '1' }),
       });
-      for (const requested of ['/pair', '/', '/loader.js', '/healthz', '/nope.js']) {
+      for (const requested of ['/pair', '/', '/loader.js', '/healthz', '/version', '/nope.js']) {
         const response = await fetch(`${base}${requested}`);
         expect(response.headers.get('content-security-policy'), requested).toBe(
           "frame-ancestors 'none'",
@@ -218,6 +230,36 @@ describe('the HTTP surface', () => {
       expect(response.status).toBe(404);
       const text = await response.text();
       expect(text).toBe('not found\n');
+    });
+
+    it('says at /version which loader it serves, out of the record', async () => {
+      const record = 'loader 7\ninstalled 2026-12-12\nfiles index.html\n';
+      const { base } = await start({
+        loaderDir: loaderWith({ 'index.html': '<!doctype html>', VERSION: record }),
+      });
+      const response = await fetch(`${base}/version`);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        relay: RELAY_VERSION,
+        loader: '7',
+        revision: RELAY_REVISION,
+      });
+    });
+
+    it('says the loader is unknown when the record is not there', async () => {
+      const { base } = await start({ loaderDir: loaderWith({ 'index.html': '<!doctype html>' }) });
+      const report = (await (await fetch(`${base}/version`)).json()) as { loader: string };
+      expect(report.loader).toBe(LOADER_VERSION_UNKNOWN);
+    });
+
+    it('still serves the loader record at /VERSION — /version is a path of its own', async () => {
+      const record = 'loader 7\ninstalled 2026-12-12\nfiles index.html\n';
+      const { base } = await start({
+        loaderDir: loaderWith({ 'index.html': '<!doctype html>', VERSION: record }),
+      });
+      const response = await fetch(`${base}/VERSION`);
+      expect(response.status).toBe(200);
+      expect(await response.text()).toBe(record);
     });
   });
 });

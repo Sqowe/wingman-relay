@@ -51,13 +51,18 @@ where this sits; this file is the coding contract. The routing rules live in
 ## Serving the phone's page
 
 - The relay is not a website: `/pair` and `/` serve the loader's page, `/healthz` answers `ok`,
-  any other path serves the file of that name from `loaderDir` if there is one, and everything else
-  is a 404. Every file in `loaderDir` is therefore a public URL.
+  `/version` says which relay this is, any other path serves the file of that name from `loaderDir`
+  if there is one, and everything else is a 404. Every file in `loaderDir` is therefore a public URL.
+- `/version` is answered **before** the loader's files and matched exactly, so the loader's own
+  record — the file `VERSION` in `loaderDir` — stays reachable at `/VERSION`. The answer is
+  `{"relay", "loader", "revision"}`, built by `src/core/version.ts`; the loader's version is read
+  out of that record, and a record that is missing or unreadable says `"unknown"`. The Cloudflare
+  target answers the same JSON (`src/cf/room.ts`) — the two must not drift.
 - Every served path is resolved and then checked to be **inside** `loaderDir` — a request must not
   be able to walk out of the directory (`../../etc/passwd`).
 - Content types are explicit per extension; anything unknown falls back to
   `application/octet-stream`.
-- Every response of `_onRequest` — the page, its files, `/healthz`, a 403 or a 404 — carries
+- Every response of `_onRequest` — the page, its files, `/healthz`, `/version`, a 403 or a 404 — carries
   `Content-Security-Policy: frame-ancestors 'none'` (`PAGE_FRAME_POLICY`), set with `setHeader`
   before any `writeHead`. The Cloudflare target sends the same header; the two must stay the same.
 - A missing file answers 404, never a stack trace: with the "not built yet" text only when the
