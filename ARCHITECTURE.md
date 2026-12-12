@@ -19,7 +19,7 @@ nothing about what it carries.
 > Pilot's is designed but not built, and the owner has it working on an Android phone and an iPad.
 > One behaviour suite runs against both targets and against the mock relay (238 tests in all); the
 > protocol package in `packages/remote-protocol` — the protocol, the host side and the test tools
-> — has its own 631; the loader package in `packages/loader` has its own 139.
+> — has its own 643; the loader package in `packages/loader` has its own 139.
 
 This document does **not** define coding rules — see §8.
 

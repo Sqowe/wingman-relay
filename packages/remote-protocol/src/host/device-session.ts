@@ -49,6 +49,14 @@
  * that reads it ({@link REMOTE_LOADER_WAITING_VERSION}).
  *
  * See `docs/design/remote-control.md` §5.3 and §6.2.
+ *
+ * ## The closing notice
+ *
+ * A session the host closes is told to the phone (`sessionClosed`), when it
+ * still can be: the phone's connection to the relay stays, so without it the
+ * phone's next frame would reach a host that has forgotten the key and be
+ * dropped without an answer. It goes only to a loader that reads it
+ * ({@link REMOTE_LOADER_CLOSED_VERSION}).
  */
 
 import {
@@ -216,6 +224,15 @@ export const REMOTE_LOADER_MIN_VERSION = 1;
  * is not sent one.
  */
 export const REMOTE_LOADER_WAITING_VERSION = 2;
+
+/**
+ * The first loader version that reads `sessionClosed`.
+ *
+ * An older loader hands an inner message it does not know to the UI, so it
+ * is not sent one — and keeps waiting, as it does today, until its own
+ * connection to the relay drops.
+ */
+export const REMOTE_LOADER_CLOSED_VERSION = 3;
 
 /**
  * The most question cards that may wait for a greeting.
@@ -603,16 +620,75 @@ export class DeviceSession {
     return true;
   }
 
-  /** Close the session — the phone is told, and the host forgets the key. */
+  /**
+   * Close the session — the phone is told when it can be, and the host
+   * forgets the key.
+   *
+   * The phone's connection to the relay stays, so nothing else tells it that
+   * the session is over: its next frame would reach a host that has forgotten
+   * the key and be dropped without an answer. The notice goes only to a
+   * loader that reads it ({@link REMOTE_LOADER_CLOSED_VERSION}) and only when
+   * the session can still seal and send — a session that never greeted has no
+   * loader version to compare, and a session whose frame could not be sealed
+   * has nothing to seal with.
+   */
   public close(reason: string): void {
     if (!this._open) return;
     this._open = false;
+    const key = this._key;
     this._key = undefined;
     // The cards that were waiting for the greeting go with the session:
     // they belong to a connection that is over.
     this._clearDeferredCards();
     this._withdrawnCards.clear();
+    // The session is closed **first**, so that nothing else can leave after
+    // the notice: a send that is under way finds the session closed and does
+    // not go out. The notice itself is sealed and sent on its own, not behind
+    // the send queue — a queue that is long, or stalled, must not hold it
+    // back.
+    if (key && loaderVersionIsAtLeast(this._loaderVersion ?? '', REMOTE_LOADER_CLOSED_VERSION)) {
+      // A notice that cannot be made is not an error of the app: the reason
+      // is in the log, and the promise must not become an unhandled rejection.
+      void this._tellClosed(key).catch(() => undefined);
+    }
     this._options.events?.onClosed?.(reason);
+  }
+
+  /**
+   * Tell the phone that the session is over — the last frame of the session.
+   *
+   * It takes the next counter, so it can never share one with a frame that is
+   * still being sealed. When a frame was reserved and did not leave, the
+   * counter is ahead of what the phone expects: the notice does not open, and
+   * the phone starts the session again by the rule it already has — a frame
+   * that does not open ends the session. The same holds when the notice
+   * arrives between the parts of a message the phone is joining.
+   */
+  private async _tellClosed(key: RemoteCryptoKey): Promise<void> {
+    const notice: RemoteInnerMessage = { t: 'sessionClosed' };
+    const counter = this._sendCounter;
+    this._sendCounter += 1;
+    let sealed: Uint8Array;
+    try {
+      sealed = await sealFrame(
+        this._options.crypto,
+        key,
+        counter,
+        DIRECTION_HOST_TO_DEVICE,
+        frameAad(this._options.room, this._options.deviceId),
+        utf8(JSON.stringify(notice)),
+      );
+    } catch (err) {
+      this._log(`the closing notice could not be sealed: ${String(err)}`);
+      return;
+    }
+    try {
+      if (!this._options.send(base64Encode(sealed))) {
+        this._log('the closing notice could not be sent — the relay connection is down');
+      }
+    } catch (err) {
+      this._log(`the closing notice could not be sent: ${String(err)}`);
+    }
   }
 
   /**

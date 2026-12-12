@@ -474,6 +474,37 @@ describe("the phone's client, against a hand-made host", () => {
     await waitUntil(() => handshakes() === 2, 'a new greeting');
   });
 
+  it('starts the session again when the computer says it closed it', async () => {
+    const { host, rooms, other } = await start();
+    await answerGreeting(host);
+    await waitUntil(() => rooms()[0]?.state === 'ready', 'the room');
+
+    await host.send({ t: 'sessionClosed' });
+
+    await waitUntil(() => rooms()[0]?.state === 'failed', 'the break');
+    expect(rooms()[0]?.problem?.code).toBe('broken');
+    // The notice is the loader's own business: the UI is not told.
+    expect(other).toEqual([]);
+    host.received = [];
+    await answerGreeting(host);
+    await waitUntil(() => rooms()[0]?.state === 'ready', 'the room again');
+    expect(host.openings).toBe(2);
+  });
+
+  it('starts the session again when the notice comes between the parts of a message', async () => {
+    const { host, rooms } = await start();
+    await answerGreeting(host);
+    await waitUntil(() => rooms()[0]?.state === 'ready', 'the room');
+
+    // A message of two parts, with the notice between them: the run is
+    // broken, and the session starts again.
+    await host.send({ t: 'part', id: 'p1', index: 0, count: 2, data: 'AAAA' });
+    await host.send({ t: 'sessionClosed' });
+
+    await waitUntil(() => rooms()[0]?.state === 'failed', 'the break');
+    expect(rooms()[0]?.problem?.code).toBe('broken');
+  });
+
   it('holds what the UI sends until the greeting is answered, and asks for the room first', async () => {
     const { client, host } = await start();
     await waitUntil(() => host.received.some((m) => m['t'] === 'hello'), 'the greeting');

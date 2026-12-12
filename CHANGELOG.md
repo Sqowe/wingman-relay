@@ -6,6 +6,34 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added — the computer tells the phone that it closed the session
+
+A session the computer closed was not told to the phone: its connection to the relay stayed, its
+next frame reached a host that had forgotten the key, and its requests were answered by nothing
+until the connection dropped or the page was reloaded. Sqowe Pilot's design records it (its §12,
+2026-12-11); `docs/design/remote-kit.md` §9 holds the decision and what was weighed.
+
+- **`DeviceSession.close` sends a sealed `sessionClosed`** — the last frame of the session. The
+  session is closed first, so that nothing can leave after the notice; the notice itself is
+  sealed and sent on its own, not behind the send queue — a queue that is long, or stalled (a
+  catch-up that did not leave in time), must not hold it back. It takes the next counter, so it
+  never shares one with a frame that is still being sealed; when a frame was reserved and did not
+  leave, the notice does not open, and the phone starts the session again by the rule it already
+  has — a frame that does not open ends the session.
+- **Only to a loader that reads it** (`REMOTE_LOADER_CLOSED_VERSION = 3`): a loader of version 1
+  or 2 is sent nothing and behaves as it does today — it would hand a message it does not know to
+  the app's UI. The phone's client reads it, does not pass it to the UI, and greets the room again
+  after the room's wait.
+- **Only when it can go**: the session has a key, the phone has greeted, and the frame can be
+  sealed and sent. A close where the host cannot seal — a seal that fails — still leaves the
+  phone waiting; a liveness check on the phone would cover it and is not built.
+- **Loader 3** — `LOADER_VERSION` is 3, built and installed into `loader/`. Neither the relay nor
+  `docs/protocol.md` changes.
+- Twelve tests: `src/host/phone-session.test.ts` is new — the real client against the real
+  session over the mock relay, where a session the computer closes is told to the phone, which
+  greets the room again and is ready, and where a loader of version 2 is sent nothing and is not
+  broken. The package's suite is 643, was 631. The package's version is `0.1.2`.
+
 ### Fixed — the phone does not retry a computer in a loop
 
 The phone's retries against a computer that cannot serve it were bounded by nothing. Sqowe

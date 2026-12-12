@@ -420,6 +420,23 @@ export interface RemoteDeviceRevoked {
 }
 
 /**
+ * The host closed this phone's session — host to phone.
+ *
+ * The phone's connection to the relay stays, so nothing else tells it that
+ * the session is over: its next frame reaches a host that has forgotten the
+ * key and is dropped without an answer. The host sends this when it closes a
+ * session it can still seal to, and only to a loader that reads it
+ * (`REMOTE_LOADER_CLOSED_VERSION` of the host side): an older page hands a
+ * message it does not know to the UI.
+ *
+ * It carries no reason: why the host closed the session is the host's own
+ * log line, and does not travel.
+ */
+export interface RemoteSessionClosed {
+  t: 'sessionClosed';
+}
+
+/**
  * How many questions wait for an answer in this room — host to phone.
  *
  * App-neutral on purpose: the loader does not read an app's own messages
@@ -489,6 +506,7 @@ export type RemoteInnerMessage =
   | RemotePushStatus
   | RemoteVersionNotice
   | RemoteDeviceRevoked
+  | RemoteSessionClosed
   | RemoteWaiting
   | RemoteHostPayload
   | RemoteHostBatch
@@ -822,6 +840,9 @@ export function parseRemoteInnerMessage(raw: unknown): RemoteInnerParseResult {
       return { ok: true, message: { t, code: raw['code'], message: raw['message'] } };
 
     case 'deviceRevoked':
+      return { ok: true, message: { t } };
+
+    case 'sessionClosed':
       return { ok: true, message: { t } };
 
     case 'waiting':

@@ -160,6 +160,18 @@ describe('parseRemoteInnerMessage', () => {
     expect(parseRemoteInnerMessage({ t: 'deviceRevoked' }).ok).toBe(true);
   });
 
+  it('accepts the notice that the host closed the session', () => {
+    expect(parseRemoteInnerMessage({ t: 'sessionClosed' })).toEqual({
+      ok: true,
+      message: { t: 'sessionClosed' },
+    });
+    // It carries nothing: a reason in it is not read, and does not travel.
+    expect(parseRemoteInnerMessage({ t: 'sessionClosed', reason: 'x' })).toEqual({
+      ok: true,
+      message: { t: 'sessionClosed' },
+    });
+  });
+
   it('rejects a push subscription with nothing in it, or without the key it was made for', () => {
     expect(parseRemoteInnerMessage({ t: 'pushSubscribe' }).ok).toBe(false);
     expect(
@@ -329,6 +341,7 @@ describe('message unions', () => {
       { t: 'pushStatus', subscribed: false },
       { t: 'versionNotice', code: 'update-relay', message: 'x' },
       { t: 'deviceRevoked' },
+      { t: 'sessionClosed' },
       { t: 'waiting', questions: 2 },
       { t: 'hostMessage', message: { type: 'ready' } as never },
       { t: 'clientMessage', message: { type: 'ready' } as never },

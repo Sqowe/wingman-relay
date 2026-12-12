@@ -14,7 +14,7 @@ piece of infrastructure Remote Control needs.
 > connection is built too but not released, Sqowe Pilot's is designed but not built, and the owner
 > has it working on an Android phone and an iPad. One behaviour suite runs against both targets
 > and against the mock relay (238 tests in all); the protocol package in `packages/remote-protocol` —
-> the protocol, the host side and the test tools — has its own 631; the loader package in
+> the protocol, the host side and the test tools — has its own 643; the loader package in
 > `packages/loader` has its own 139.
 > [ARCHITECTURE.md](ARCHITECTURE.md) is the authoritative design source, and
 > [docs/protocol.md](docs/protocol.md) is the **only** full description of the wire contract — the
@@ -94,7 +94,7 @@ piece of infrastructure Remote Control needs.
   suite per package; esbuild only to bundle the Worker for the workerd test (and, in the package,
   the machine id's cross-process test); Miniflare/workerd for the Cloudflare target's integration
   test.
-- **Gates** — `npm test` (the relay's 238 tests, the protocol package's 631 and the loader
+- **Gates** — `npm test` (the relay's 238 tests, the protocol package's 643 and the loader
   package's 139) and
   `npm run typecheck` (the packages, the Node target *and* the Cloudflare
   target — a change in one is not type-checked by the other).

@@ -210,6 +210,11 @@ export interface DeviceClientOptions {
  * a computer's badge — and it does not go to the UI. A loader before
  * version 2 would pass it on, so the host sends it only to version 2 and
  * later.
+ *
+ * `sessionClosed` **is** here for the same reason: the loader's own business
+ * — the computer ended this session — and it does not go to the UI. A loader
+ * before version 3 would pass it on, so the host sends it only to version 3
+ * and later.
  */
 const KNOWN_INNER_TYPES: ReadonlySet<string> = new Set<RemoteInnerMessage['t']>([
   'hello',
@@ -222,6 +227,7 @@ const KNOWN_INNER_TYPES: ReadonlySet<string> = new Set<RemoteInnerMessage['t']>(
   'pushUnsubscribe',
   'versionNotice',
   'deviceRevoked',
+  'sessionClosed',
   'waiting',
   'hostMessage',
   'hostBatch',
@@ -1142,6 +1148,13 @@ class RoomSession {
 
       case 'deviceRevoked':
         this._client.revoked();
+        return;
+
+      case 'sessionClosed':
+        // The computer ended this session, and its connection to the relay
+        // stays: nothing else would tell the page. The room is greeted again
+        // after a wait, as any session that cannot go on.
+        this._broken('the computer closed the session');
         return;
 
       case 'waiting':

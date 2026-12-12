@@ -17,6 +17,7 @@ import {
   REMOTE_MAX_DEFERRED_CARDS,
   REMOTE_MAX_WITHDRAWN_CARDS,
   REMOTE_LOADER_WAITING_VERSION,
+  REMOTE_LOADER_CLOSED_VERSION,
   type DeviceSessionOptions,
   type QuestionCardClassifier,
 } from './device-session.js';
@@ -1111,5 +1112,130 @@ describe('DeviceSession — the waiting questions', () => {
     await settle();
     expect(await phone.session.questionsChanged()).toBe(false);
     expect((await phone.frames()).map((f) => f['t'])).toEqual(['helloReply']);
+  });
+});
+
+describe('DeviceSession — the closing notice', () => {
+  /** The loader version that reads the notice, as a greeting reports it. */
+  const READER = String(REMOTE_LOADER_CLOSED_VERSION);
+
+  /** A phone that has greeted the host, with the UI it says it has. */
+  const greeted = async (loaderVersion: string) => {
+    const phone = makePhone();
+    await phone.handshake();
+    await phone.session.onFrame(await phone.hello({ loaderVersion, cachedUi: BUNDLE.hash }));
+    await settle();
+    return phone;
+  };
+
+  it('tells a loader that reads it that the session is closed', async () => {
+    const phone = await greeted(READER);
+    expect((await phone.frames()).map((f) => f['t'])).toEqual(['helloReply']);
+
+    phone.session.close('the phone could not keep up');
+    await settle();
+
+    expect((await phone.frames()).map((f) => f['t'])).toEqual(['helloReply', 'sessionClosed']);
+    expect(phone.closedWith()).toBe('the phone could not keep up');
+    expect(phone.session.established).toBe(false);
+  });
+
+  it('says nothing to an older loader, which would hand the notice to the UI', async () => {
+    for (const version of ['1', '2']) {
+      const phone = await greeted(version);
+      phone.session.close('the phone could not keep up');
+      await settle();
+      expect((await phone.frames()).map((f) => f['t'])).toEqual(['helloReply']);
+    }
+  });
+
+  it('says nothing when the phone never greeted', async () => {
+    const phone = makePhone();
+    await phone.handshake();
+    const before = phone.sent.length;
+
+    phone.session.close('the relay connection is down');
+    await settle();
+
+    expect(phone.sent.length).toBe(before);
+  });
+
+  it('says nothing when the relay connection is down', async () => {
+    const phone = await greeted(READER);
+    phone.failSends();
+    const before = phone.sent.length;
+
+    phone.session.close('a message to the phone could not be sent');
+    await settle();
+
+    expect(phone.sent.length).toBe(before);
+  });
+
+  it('says nothing when the notice cannot be sealed', async () => {
+    const held = heldCrypto();
+    const phone = makePhone({ crypto: held.crypto });
+    await phone.handshake();
+    await phone.session.onFrame(await phone.hello({ loaderVersion: READER, cachedUi: BUNDLE.hash }));
+    await settle();
+    const before = phone.sent.length;
+
+    held.hold({ fail: true });
+    phone.session.close('the phone could not keep up');
+    while (held.waiting() === 0) await new Promise((resolve) => setTimeout(resolve, 0));
+    held.release();
+    await settle();
+
+    expect(phone.sent.length).toBe(before);
+    expect(phone.closedWith()).toBe('the phone could not keep up');
+  });
+
+  it('does not wait for a send that is queued, and never shares its counter', async () => {
+    const held = heldCrypto();
+    const phone = makePhone({ crypto: held.crypto });
+    await phone.handshake();
+    await phone.session.onFrame(await phone.hello({ loaderVersion: READER, cachedUi: BUNDLE.hash }));
+    await settle();
+    const before = phone.sent.length;
+
+    // A message to the phone is being sealed when the session is closed.
+    held.hold();
+    const sending = phone.session.send({
+      t: 'hostMessage',
+      message: { type: 'agentStatus', running: true },
+    });
+    while (held.waiting() === 0) await new Promise((resolve) => setTimeout(resolve, 0));
+    phone.session.close('the phone could not keep up');
+    await settle();
+
+    // The notice went out while that send still waits: it is not behind the
+    // queue.
+    expect(phone.sent.length).toBe(before + 1);
+    // The greeting's answer took counter 0 and the queued send reserved
+    // counter 1: the notice must not share a counter with a frame that may
+    // already have been sealed under it — one key, one counter, once.
+    const sealed = base64Decode(phone.sent[phone.sent.length - 1]!);
+    const aad = frameAad(ROOM, DEVICE);
+    await expect(
+      openFrame(crypto, phone.key()!, 1, DIRECTION_HOST_TO_DEVICE, aad, sealed),
+    ).rejects.toThrow();
+    const notice = await openFrame(crypto, phone.key()!, 2, DIRECTION_HOST_TO_DEVICE, aad, sealed);
+    expect(JSON.parse(fromUtf8(notice))).toEqual({ t: 'sessionClosed' });
+
+    held.release();
+    expect(await sending).toBe(false);
+    // The frame that was being sealed did not go out after the notice.
+    expect(phone.sent.length).toBe(before + 1);
+  });
+
+  it('sends nothing after the notice', async () => {
+    const phone = await greeted(READER);
+    phone.session.close('the phone could not keep up');
+    await settle();
+    const after = phone.sent.length;
+
+    expect(await phone.session.send(card('q1'))).toBe(false);
+    await settle();
+
+    expect(phone.sent.length).toBe(after);
   });
 });

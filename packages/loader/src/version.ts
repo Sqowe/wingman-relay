@@ -9,5 +9,9 @@
  *
  * Version 2 keeps a pairing for every computer the phone is paired with, and
  * reads the hosts' `waiting` counts (`REMOTE_LOADER_WAITING_VERSION`).
+ *
+ * Version 3 reads the notice that a computer closed a session
+ * (`sessionClosed`, `REMOTE_LOADER_CLOSED_VERSION`): until then the page was
+ * not told, and waited until its own connection to the relay dropped.
  */
-export const LOADER_VERSION = '2';
+export const LOADER_VERSION = '3';

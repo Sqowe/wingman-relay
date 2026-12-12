@@ -12,9 +12,9 @@ root, and its tests are `test/copy-loader.test.ts`.
 
 - **A pipe for the host's messages.** The loader holds the key, the connection and the sessions; an
   app's UI shows the rooms and the conversation. The loader passes an app's messages on as they
-  arrive and never reads them — the one inner message it reads is `waiting`, which is app-neutral
-  for the badge of a computer whose UI is not on screen. The allow-list over an app's messages is
-  the app's.
+  arrive and never reads them — the two inner messages it reads are `waiting`, which is app-neutral
+  for the badge of a computer whose UI is not on screen, and `sessionClosed`, which is the host
+  ending a session. The allow-list over an app's messages is the app's.
 - **Small, and updated with the relay.** Every user's relay serves this page, and a relay is
   updated whenever its owner gets to it, so the loader does only what has to happen before a UI can
   run: pairing, the connections, and running the UI the host sends.
@@ -56,10 +56,11 @@ root, and its tests are `test/copy-loader.test.ts`.
 ## The version
 
 - **`LOADER_VERSION`** (`src/version.ts`) is the number the page sends in `hello`; the host
-  compares it with what it needs (`REMOTE_LOADER_MIN_VERSION`, `REMOTE_LOADER_WAITING_VERSION` of
-  the host side). Raise it when the loader changes in a way a host has to know about — a message
-  it reads, a field it sends — and not for a change no host can tell. Raising it and installing
-  the build are one step: the record and the served page change together.
+  compares it with what it needs (`REMOTE_LOADER_MIN_VERSION`, `REMOTE_LOADER_WAITING_VERSION`,
+  `REMOTE_LOADER_CLOSED_VERSION` of the host side). Raise it when the loader changes in a way a
+  host has to know about — a message it reads, a field it sends — and not for a change no host
+  can tell. Raising it and installing the build are one step: the record and the served page
+  change together.
 - **The interface for a UI** (`loader-api` in the protocol package) is versioned apart and only
   ever grows: what a version adds is optional in the type, a UI checks `apiVersion` and the member,
   and a loader never takes away what an earlier one offered — an old page must keep running every
