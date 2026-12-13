@@ -74,6 +74,9 @@ written into the kit:
   which maps it to its own UI.
 - **The secrets** (`DeviceSecrets`): any promise-like store. VS Code's `SecretStorage` satisfies
   it structurally.
+- **The words of a phone's notifications section** (`PushView` of `remote-push-client`): the push
+  client says what went wrong as a code (`PushMessage`) and why push is unavailable as a reason
+  (`PushUnavailableReason`); the app's phone UI words them, in its language and with its name.
 
 A new app-specific word, message type or setting key goes behind an option like these, never into
 the kit as a literal. **Exceptions, kept on purpose:** the secret-key names

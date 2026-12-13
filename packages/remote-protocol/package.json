@@ -1,6 +1,6 @@
 {
   "name": "@sqowe/remote-protocol",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "The Sqowe remote protocol: the relay envelope, frame encryption, the handshake, pairing, the phone's clients, and the host side a host app runs on the computer",
   "license": "MIT",
   "repository": {

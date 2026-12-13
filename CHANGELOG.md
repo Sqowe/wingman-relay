@@ -6,6 +6,28 @@ adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added — the phone's push notifications, in the package
+
+The phone's half of push lived in Sqowe Wingman's phone UI alone, and Sqowe Pilot's phone UI needs
+the same: ask the computer how push stands, subscribe the browser on a tap, renew the subscription
+at start, turn it off only once the computer confirms, and keep one service worker registration per
+computer. It now lives in the package's main entry, `remote-push-client`, for every app's phone UI.
+
+- **Moved, not rewritten** (`docs/design/remote-kit.md`, K6): `PushController`,
+  `browserPushPlatform` and the types around them came from `sqowe-wingman`'s
+  `webview-ui/src/remote/push.ts` unchanged in their behaviour. The one seam is the words: the
+  view says what went wrong as a code (`PushMessage`: `not-ready`, `on-not-sent`, `not-allowed`,
+  `on-failed`, `off-not-sent`, `off-no-answer`, `off-failed`, `refused`) and why push is
+  unavailable as a reason (`PushUnavailableReason`: `browser`, `computer`,
+  `unsupported-service`), where it carried English sentences — one of them naming Wingman. The app
+  words them.
+- **The main entry stays as it was:** the module imports only its siblings, compiles with the
+  entry's `DOM` types and without Node's, and only `browserPushPlatform` reaches for the browser —
+  when it is called, never when the module is imported.
+- Seventy-seven tests: Wingman's 74, moved with their assertions — the sentences turned into codes
+  — and run in Node rather than jsdom; three more for the codes no test had checked. The package's
+  suite is 720, was 643. The package's version is `0.1.3`; nothing of the relay changes.
+
 ## [0.2.0] — 2026-12-12
 
 ### Added — the relay has a version of its own, and says so at `/version`

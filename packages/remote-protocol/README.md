@@ -85,6 +85,22 @@ if (api.apiVersion >= 2) {
 
 The UI is delivered by the host app through the encrypted channel, so it always matches the installed app; the loader is served by the user's relay and is updated rarely. The interface is versioned and only grows: check `apiVersion`, and the member, before using what a later version added.
 
+### Push notifications on the phone
+
+```ts
+import { PushController } from '@sqowe/remote-protocol';
+
+const push = new PushController(api); // the browser's own push, unless a test gives a platform
+push.onChange(() => render(push.view()));
+push.start();
+
+// From the tap itself: a browser asks for the permission only then.
+turnOnButton.onclick = () => void push.turnOn();
+turnOffButton.onclick = () => void push.turnOff();
+```
+
+The computer is the one record of "on": the page shows on and off as the computer says, and turning off waits for its word. `view()` says what to show — `checking`, `needs-home-screen` (an iPhone or iPad outside the Home Screen app), `unsupported`, `blocked`, `off` or `on` with an optional `message`, `busy`, or `unavailable` with a `reason`. The message and the reason are codes (`PushMessage`, `PushUnavailableReason`): the words are the app's.
+
 ## Tests
 
 ```ts
